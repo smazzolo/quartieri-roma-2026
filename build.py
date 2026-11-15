@@ -146,7 +146,7 @@ MARKER_MUNICIPI_CIFRE = "/*<<MUNICIPI_CIFRE>>*/"
 # Il municipio in cifre nella scheda d'area: due cifre del municipio (non dell'area) e il link
 # alla sua pagina sul sito dei conti dei municipi. Nome e indirizzo del sito stanno solo qui.
 # La mappa non scarica niente da quel sito: le cifre sono inlinate, resta solo il link.
-SITO_CONTI = {"nome": "Roma in chiaro", "url": "https://roma-in-chiaro.vercel.app"}
+SITO_CONTI = {"nome": "Roma in chiaro", "url": "https://romainchiaro.it"}
 MUNICIPI_CIFRE_PATH = SCRIPT_DIR / "data" / "municipi-in-cifre.json"
 
 # ---------- Statistiche anonime (Umami, sul nostro server) ----------
