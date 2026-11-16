@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="Circa un romano su cinque abita dove almeno uno fra nido, scuole, farmacia e parco è a più di 15 minuti a piedi. È un'analisi indipendente di Urbe Hub.">
+<meta name="theme-color" content="#8E001C">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="it_IT">
+<meta property="og:site_name" content="Quartieri di Roma 2026">
+<meta property="og:title" content="La Roma dei 15 minuti">
+<meta property="og:description" content="Circa un romano su cinque abita dove almeno uno fra nido, scuole, farmacia e parco è a più di 15 minuti a piedi. È un'analisi indipendente di Urbe Hub.">
+<meta property="og:url" content="https://romaquartieri.it/15-minuti">
+<meta property="og:image" content="https://romaquartieri.it/og-15-minuti.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="La Roma dei 15 minuti: mappa a esagoni di Roma. © OpenStreetMap contributors">
+<link rel="canonical" href="https://romaquartieri.it/15-minuti">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%238E001C'/%3E%3Cpath d='M32 10 52 22v20L32 54 12 42V22z' fill='none' stroke='%23C9A24A' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M12 22 32 34 52 22M32 34v20' fill='none' stroke='%23C9A24A' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
+<title>La Roma dei 15 minuti</title>
+<script>
+  /*<<TRACCIA_JS>>*/
+</script>
+<!--<<STATISTICHE_TAG>>-->
+<style>
+/*<<FONTS_CSS>>*/
+</style>
+<style>
+/*<<LEAFLET_CSS>>*/
+</style>
+<style>
+  /* Stessa palette della mappa (mappa-quartieri.template.html, :root): amaranto e oro, neutri tinti. */
+  :root {
+    --amaranto: #8E001C;
+    --amaranto-scuro: #720017;
+    --oro: #C9A24A;
+    --ink: oklch(0.24 0.012 25);
+    --ink-soft: oklch(0.34 0.012 28);
+    --muted: oklch(0.46 0.012 30);
+    --line: oklch(0.90 0.006 30);
+    --line-soft: oklch(0.945 0.004 40);
+    --panel: oklch(0.995 0.0015 60);
+    --bg: oklch(0.975 0.004 50);
+    --bg-sink: oklch(0.955 0.005 45);
+    --amaranto-wash: oklch(0.37 0.19 20 / 0.08);
+    --shadow: 0 6px 22px oklch(0.24 0.03 25 / 0.14);
+    --shadow-lg: 0 14px 44px oklch(0.24 0.04 25 / 0.18);
+    --radius: 12px;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --font: "Montserrat", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    /* Tre toni per 1, 2, 3 o piu' servizi oltre i 15 minuti: dall'oro all'amaranto scuro. */
+    --tono-1: #C9A24A;
+    --tono-2: #B4472F;
+    --tono-3: #720017;
+    --gutter: 16px;
+  }
+  * { box-sizing: border-box; }
+  :focus-visible { outline: 2px solid var(--amaranto); outline-offset: 2px; border-radius: 4px; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; font-family: var(--font); color: var(--ink); background: var(--bg);
+    -webkit-font-smoothing: antialiased; line-height: 1.55; font-size: 16px;
+  }
+  a { color: var(--amaranto); text-underline-offset: 2px; }
+  a:hover { color: var(--amaranto-scuro); }
+  h1, h2, h3 { text-wrap: balance; }
+  p, li { text-wrap: pretty; }
+
+  /* ---------- Barra in alto: torna alla mappa ---------- */
+  .barra {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 0 var(--gutter); min-height: 52px; background: var(--panel);
+  }
+  .barra .marchio {
+    color: var(--ink); text-decoration: none; font-weight: 800; letter-spacing: -0.015em;
+    font-size: clamp(14px, 4.2vw, 18px); line-height: 1.1; min-height: 44px; display: flex; align-items: center;
+  }
+  .barra .marchio span { color: var(--amaranto); }
+  .barra .torna {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px;
+    border: 1px solid var(--line); border-radius: 999px; text-decoration: none;
+    font-size: 14px; font-weight: 700; color: var(--ink-soft); flex: 0 0 auto;
+  }
+  .barra .torna:hover { border-color: var(--amaranto); color: var(--amaranto); background: var(--amaranto-wash); }
+  .barra .torna svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .riga-amaranto { height: 3px; background: var(--amaranto); }
+
+  .contenitore { max-width: 1240px; margin: 0 auto; padding: 0 var(--gutter); }
+
+  /* ---------- Testata e numero ---------- */
+  .testata { padding: 28px 0 8px; max-width: 760px; }
+  .testata h1 {
+    margin: 0; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1;
+    font-size: clamp(20px, calc((100vw - 32px) / 12.4), 46px);
+  }
+  .chi { margin: 10px 0 0; color: var(--muted); font-size: 15px; font-weight: 500; line-height: 1.45; }
+  .numero { margin: 30px 0 0; }
+  .numero span { display: block; color: var(--amaranto); letter-spacing: -0.02em; line-height: 1.15; }
+  .numero .n-grande { font-weight: 800; font-size: clamp(19px, calc((100vw - 32px) / 14.6), 44px); }
+  .numero .n-medio { font-weight: 700; font-size: clamp(16px, calc((100vw - 32px) / 17), 30px); color: var(--amaranto-scuro); margin-top: 4px; }
+  .n-sotto { margin: 14px 0 0; font-size: 16px; line-height: 1.5; color: var(--ink-soft); }
+  .riquadro {
+    margin: 22px 0 0; padding: 16px 18px; border-radius: var(--radius); background: var(--bg-sink);
+    border: 0; font-size: 16px; line-height: 1.5; font-weight: 500;
+  }
+  .lento { margin: 14px 0 0; font-size: 15px; color: var(--muted); }
+
+  /* ---------- Mappa e classifica ---------- */
+  .corpo { margin-top: 28px; }
+  .mappa-blocco { position: relative; }
+  .mappa-box {
+    position: relative; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line);
+    background: var(--bg-sink);
+  }
+  #mappa { height: min(104vw, 72vh); min-height: 300px; width: 100%; background: var(--bg-sink); }
+  #mappa .leaflet-tile-pane { filter: grayscale(1) brightness(1.06) contrast(0.78); opacity: 0.8; }
+  /* Esagoni pieni (fill e bordo dello stesso colore, cosi' non restano fessure) nel loro pane, trasparente nell'insieme. */
+  #mappa .leaflet-esagoni-pane { opacity: 0.86; }
+  .leaflet-container { font-family: var(--font); }
+  .leaflet-bar a, .leaflet-touch .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; font-size: 22px; color: var(--ink); }
+  .errore {
+    margin: 0; padding: 28px 20px; border-radius: var(--radius); border: 1px dashed var(--line);
+    background: var(--panel); color: var(--ink-soft); font-size: 16px; font-weight: 600; text-align: center;
+  }
+  .legenda { margin: 12px 0 0; }
+  .legenda .leg-t { display: block; font-size: 13px; font-weight: 700; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.05em; }
+  .legenda ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .legenda li { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
+  .legenda i { width: 18px; height: 16px; flex: 0 0 auto; clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
+  .legenda .t1 { background: var(--tono-1); }
+  .legenda .t2 { background: var(--tono-2); }
+  .legenda .t3 { background: var(--tono-3); }
+  .attribuzione { margin: 0; font-size: 13px; color: var(--muted); }
+  .attribuzione a { color: var(--muted); display: inline-block; padding: 12px 0; }
+
+  .classifica { margin-top: 36px; }
+  .classifica h2, .metodo h2 {
+    margin: 0; font-weight: 800; letter-spacing: -0.015em; line-height: 1.2;
+    font-size: clamp(15px, calc((100vw - 32px) / 18.5), 23px);
+  }
+  .spiega { margin: 6px 0 0; font-size: 14px; color: var(--muted); line-height: 1.45; }
+  .cl-lista { list-style: none; margin: 12px 0 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+  .cl-lista li + li { border-top: 1px solid var(--line-soft); }
+  .cl-riga {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto 18px; column-gap: 12px; row-gap: 2px;
+    grid-template-areas: "nome n freccia" "manca manca freccia" "nota nota freccia";
+    align-items: center; min-height: 56px; padding: 10px 12px 10px 14px; color: var(--ink); text-decoration: none;
+  }
+  .cl-riga:hover { background: var(--amaranto-wash); color: var(--ink); }
+  .cl-nome { grid-area: nome; font-weight: 700; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+  .cl-n { grid-area: n; font-weight: 800; font-size: 16px; color: var(--amaranto); font-variant-numeric: tabular-nums; }
+  .cl-manca { grid-area: manca; font-size: 14px; color: var(--ink-soft); }
+  .cl-nota { grid-area: nota; font-size: 13px; color: var(--muted); font-style: italic; }
+  .cl-freccia { grid-area: freccia; width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Parti a richiesta (<details>): il titolo e' il tasto, alto almeno 48 px. */
+  details { margin-top: 10px; border-top: 1px solid var(--line); }
+  .classifica details { margin-top: 24px; }
+  summary {
+    list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    min-height: 52px; padding: 6px 0;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary h2 { flex: 1 1 auto; min-width: 0; }
+  summary .chevron { width: 20px; height: 20px; flex: 0 0 auto; fill: none; stroke: var(--ink-soft); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s var(--ease); }
+  details[open] > summary .chevron { transform: rotate(180deg); }
+  summary:hover h2 { color: var(--amaranto); }
+
+  /* ---------- Metodo ---------- */
+  .metodo { margin-top: 48px; max-width: 760px; }
+  /* Il Metodo sta sopra il suo testo da 16 px: titoli piu' grandi ("Dove mancano almeno due servizi",
+     31 caratteri, a 320 px non puo' crescere e si distingue col peso). */
+  .metodo > h2 { margin-bottom: 4px; font-size: clamp(19px, calc((100vw - 32px) / 15), 26px); }
+  .metodo summary h2 { font-size: clamp(17px, calc((100vw - 32px) / 14), 20px); }
+  .metodo p, .metodo li { font-size: 16px; line-height: 1.6; }
+  .metodo p { margin: 12px 0 0; }
+  .metodo ul { margin: 4px 0 14px; padding-left: 20px; }
+  .metodo li + li { margin-top: 8px; }
+  .metodo h3 { margin: 14px 0 4px; font-size: 15px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-soft); }
+  .metodo a { overflow-wrap: anywhere; }
+  .metodo code { font-size: 0.92em; background: var(--bg-sink); padding: 1px 5px; border-radius: 5px; }
+
+  .piede { margin-top: 48px; padding: 22px 0 40px; border-top: 3px solid var(--amaranto); font-size: 15px; color: var(--ink-soft); }
+  .piede p { margin: 0; }
+  .piede p + p { margin-top: 6px; }
+  .piede a { display: inline-block; padding: 12px 0; }
+
+  /* ---------- Foglio dell'esagono: dal basso sul telefono, sulla mappa da desktop ---------- */
+  .foglio {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 1200; max-height: 72vh; overflow-y: auto;
+    background: var(--panel); border-radius: 18px 18px 0 0; box-shadow: var(--shadow-lg);
+    padding: 10px var(--gutter) calc(18px + env(safe-area-inset-bottom));
+    overscroll-behavior: contain;
+  }
+  .foglio[hidden] { display: none; }
+  .foglio .maniglia { width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 6px; }
+  .foglio-chiudi {
+    position: absolute; top: 6px; right: 6px; width: 44px; height: 44px; border: 0; background: transparent;
+    font-size: 26px; line-height: 1; color: var(--ink-soft); cursor: pointer; border-radius: 50%; font-family: var(--font);
+  }
+  .foglio-chiudi:hover { background: var(--amaranto-wash); color: var(--amaranto); }
+  /* Il titolo ha tutta la larghezza (la x sta sopra): "Qui abitano meno di 50 persone" su una riga anche a 320 px. */
+  .foglio h2 { margin: 34px 0 0; font-size: clamp(15px, calc((100vw - 32px) / 17.5), 20px); font-weight: 800; line-height: 1.25; letter-spacing: -0.01em; }
+  .foglio h2:focus { outline: none; }
+  .foglio h3 { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-soft); }
+  .foglio ul { list-style: none; margin: 10px 0 0; padding: 0; }
+  .foglio li { padding: 7px 0; font-size: 16px; font-weight: 600; border-bottom: 1px solid var(--line-soft); }
+  .foglio p { margin: 10px 0 0; font-size: 15px; color: var(--ink-soft); line-height: 1.5; }
+  .foglio .cta {
+    display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 18px; min-height: 48px;
+    border-radius: 999px; background: var(--amaranto); color: #fff; font-weight: 700; font-size: 16px; text-decoration: none;
+  }
+  .foglio .cta:hover { background: var(--amaranto-scuro); color: #fff; }
+
+  @media (min-width: 1024px) {
+    :root { --gutter: 32px; }
+    .testata { padding-top: 44px; }
+    .corpo { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 36px; align-items: start; }
+    #mappa { height: 720px; }
+    .classifica { margin-top: 0; }
+    .classifica h2 { font-size: 20px; }
+    .foglio {
+      position: absolute; left: 16px; right: auto; bottom: 16px; width: 380px; max-height: calc(100% - 32px);
+      border-radius: var(--radius); box-shadow: var(--shadow); padding: 10px 20px 20px;
+    }
+    .foglio .maniglia { display: none; }
+    .foglio h2 { font-size: 18px; }
+  }
+</style>
+</head>
+<body>
+<header class="barra">
+  <a class="marchio" href="/">Quartieri di Roma&nbsp;<span>2026</span></a>
+  <a class="torna" href="/#copertura"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Mappa</a>
+</header>
+<div class="riga-amaranto"></div>
+
+<main class="contenitore">
+  <section class="testata" aria-labelledby="titolo">
+    <h1 id="titolo">La Roma dei 15 minuti</h1>
+    <p class="chi">È la prima fase di un progetto sperimentale di Urbe Hub su dati aperti. I risultati sono stime indicative e non ufficiali: non è un servizio di Roma Capitale.</p>
+    <p class="numero"><span class="n-grande">Circa un romano su cinque</span> <span class="n-medio">circa mezzo milione di persone</span></p>
+    <p class="n-sotto">abita dove almeno uno fra nido, scuola dell'infanzia, primaria, media, farmacia e parco è a più di 15 minuti a piedi. È una stima.</p>
+    <p class="riquadro">Il servizio che manca più spesso è la scuola media. Per oltre 100mila persone è l'unico a più di 15 minuti a piedi.</p>
+    <p class="lento">Al passo di riferimento per chi ha più di 65 anni, 3,6 km/h, è circa un romano su tre.</p>
+  </section>
+
+  <div class="corpo">
+    <section class="mappa-blocco" aria-label="Mappa a esagoni di Roma">
+      <div class="mappa-box" id="mappa-box">
+        <div id="mappa"></div>
+        <div class="foglio" id="foglio" role="dialog" aria-labelledby="foglio-titolo" hidden>
+          <div class="maniglia" aria-hidden="true"></div>
+          <button type="button" class="foglio-chiudi" id="foglio-chiudi" aria-label="Chiudi">&times;</button>
+          <div id="foglio-corpo"></div>
+        </div>
+      </div>
+      <p class="errore" id="mappa-errore" role="status" hidden>I dati della mappa non si sono caricati. Riprova più tardi.</p>
+      <div class="legenda" id="legenda">
+        <span class="leg-t">Servizi oltre i 15 minuti</span>
+        <ul>
+          <li><i class="t1" aria-hidden="true"></i>1 servizio</li>
+          <li><i class="t2" aria-hidden="true"></i>2 servizi</li>
+          <li><i class="t3" aria-hidden="true"></i>3 o più</li>
+        </ul>
+      </div>
+      <p class="attribuzione"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></p>
+    </section>
+
+    <section class="classifica" id="classifica">
+      <h2>Dove mancano almeno due servizi</h2>
+      <p class="spiega">Persone con almeno due servizi oltre i 15 minuti, in quartieri con almeno 5.000 abitanti</p>
+      <ol class="cl-lista"><!--<<CLASSIFICA_PRINCIPALE>>--></ol>
+
+      <details>
+        <summary><h2>Altre zone con servizi lontani</h2><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg></summary>
+        <p class="spiega">Quartieri dove almeno metà dei residenti ha un servizio oltre i 15 minuti</p>
+        <ol class="cl-lista"><!--<<CLASSIFICA_SECONDA>>--></ol>
+      </details>
+
+      <details>
+        <summary><h2>Solo la scuola media</h2><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg></summary>
+        <p class="spiega">Quartieri dove il servizio lontano è soprattutto la scuola media</p>
+        <ol class="cl-lista"><!--<<CLASSIFICA_SOLO_MEDIA>>--></ol>
+      </details>
+    </section>
+  </div>
+
+  <section class="metodo" id="metodo">
+    <h2>Come abbiamo fatto i conti</h2>
+    <p>Abbiamo diviso Roma in esagoni di 144 metri di lato. Gli abitanti sono la stima GHS-POP della Commissione europea per il 2025, non l'anagrafe.</p>
+    <p>Per ogni esagono abbiamo calcolato il tempo a piedi fino al servizio più vicino di sei tipi: nido, scuola dell'infanzia, primaria, media, farmacia e parco. Il percorso parte dal baricentro degli abitanti e segue strade e sentieri di OpenStreetMap (estratto del 2 novembre 2026), senza quelle vietate ai pedoni. A 4,8 km/h (80 metri al minuto) 15 minuti sono 1.200 metri esatti.</p>
+    <p>Contano le sedi pubbliche e private attive: nidi comunali, convenzionati e privati autorizzati, scuole statali e paritarie, farmacie. Per il parco contano parchi, ville, giardini e aree gioco del Comune; i parchi grandi dal bordo; le riserve no. Mancano i servizi dei comuni vicini.</p>
+    <p>Il numero comprende anche gli esagoni con meno di 50 abitanti, che la mappa non colora. Al 19,6% degli abitanti manca almeno un servizio entro 15 minuti; con ipotesi diverse la quota va dal 16 al 22%. A 3,6 km/h, il passo di riferimento per chi ha più di 65 anni, sale al 34,7%.</p>
+    <p>Case della Comunità e pronto soccorso restano fuori dal numero: servono bacini più grandi di un quartiere e sono oltre i 15 minuti per circa tre romani su quattro. Il loro tempo è nella scheda dell'esagono.</p>
+    <p>Dalla classifica togliamo le aree smentite dal controllo sul posto o il cui dato cambia con un'altra definizione di parco. La lista, con i motivi, è nel repository.</p>
+
+    <details data-parte="limiti">
+      <summary><h2>Limiti</h2><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg></summary>
+      <ul>
+        <li>Gli abitanti sono una stima: GHS-POP parte dal censimento del 2011 e in periferia conta dal 5 all'11% di persone in meno dell'anagrafe. Per questo il numero è prudente</li>
+        <li>Il bordo di un parco non è un ingresso: dove il parco è recintato, il tempo a piedi esce più corto del vero</li>
+        <li>Per lo stesso motivo restano fuori le riserve naturali e i parchi agricoli (Appia Antica, Veio, Decima-Malafede, Marcigliana, Castelporziano, Litorale romano)</li>
+        <li>Dal layer dei parchi abbiamo tolto cinque aree che non sono aperte al pubblico</li>
+        <li>I giardini piccoli che il Comune non ha censito non contano, quindi in qualche zona c'è un giardino a pochi passi che la mappa non vede</li>
+        <li>Mancano i servizi dei comuni confinanti. Sul totale pesano poco, ma vicino al confine qualche zona risulta più scoperta di quanto è</li>
+        <li>Contano anche i nidi privati e le scuole paritarie. Con i soli servizi pubblici la quota sarebbe più alta</li>
+        <li>La rete pedonale non conosce salite, attraversamenti difficili, cancelli, orari di apertura e posti liberi</li>
+        <li>Ogni minuto in più o in meno sulla soglia dei 15 sposta la quota fra 2 e 3 punti</li>
+      </ul>
+    </details>
+
+    <details data-parte="fonti">
+      <summary><h2>Fonti e licenze</h2><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg></summary>
+      <ul>
+        <li>Strade e sentieri: OpenStreetMap, estratto del 2 novembre 2026. <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>, licenza <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">Open Database License (ODbL) 1.0</a></li>
+        <li>Abitanti: GHS-POP R2023A, epoca 2025. Schiavina M., Freire S., Carioli A., MacManus K. (2023), GHS-POP R2023A, GHS population grid multitemporal (1975-2030), Commissione europea, Joint Research Centre, <a href="https://doi.org/10.2905/2FF68A52-5B5B-4A22-8F40-C41DA8332CFE" target="_blank" rel="noopener">doi:10.2905/2FF68A52-5B5B-4A22-8F40-C41DA8332CFE</a>. © Unione europea 1995-2025, licenza <a href="https://creativecommons.org/licenses/by/4.0/deed.it" target="_blank" rel="noopener">CC BY 4.0</a>. Dato modificato: lo abbiamo sommato per esagoni</li>
+        <li>Nidi, scuole comunali e statali, parchi, ville, giardini, aree gioco, numeri civici: Roma Capitale, geoportale GeoRoma, dati aperti</li>
+        <li>Scuole statali e paritarie: Ministero dell'Istruzione e del Merito, dati aperti, licenza <a href="https://www.dati.gov.it/iodl/2.0/" target="_blank" rel="noopener">IODL 2.0</a></li>
+        <li>Farmacie: Ministero della Salute, anagrafe al 30 ottobre 2026, licenza <a href="https://www.dati.gov.it/iodl/2.0/" target="_blank" rel="noopener">IODL 2.0</a></li>
+        <li>Case della Comunità (AGENAS) e pronto soccorso (Regione Lazio): solo nella scheda dell'esagono, fuori dal numero</li>
+        <li>Il file <code>copertura.json</code> con i tempi e gli abitanti per esagono è rilasciato sotto licenza <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a></li>
+      </ul>
+    </details>
+
+    <details data-parte="riferimenti">
+      <summary><h2>Riferimenti e altri studi</h2><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg></summary>
+      <h3>Riferimenti</h3>
+      <ul>
+        <li>Moreno C., Allam Z., Chabaud D., Gall C., Pratlong F. (2021), "Introducing the '15-Minute City': Sustainability, Resilience and Place Identity in Future Post-Pandemic Cities", Smart Cities 4(1), 93-111, <a href="https://doi.org/10.3390/smartcities4010006" target="_blank" rel="noopener">doi:10.3390/smartcities4010006</a>. È l'articolo da cui parte l'idea della città dei 15 minuti</li>
+        <li>Hosford K., Beairsto J., Winters M. (2022), Transportation Research Interdisciplinary Perspectives, <a href="https://doi.org/10.1016/j.trip.2022.100602" target="_blank" rel="noopener">doi:10.1016/j.trip.2022.100602</a>. Da qui vengono le due velocità, 4,8 km/h sotto i 65 anni e 3,6 km/h dai 65 in su, prese dall'Highway Capacity Manual (6a edizione, 2016)</li>
+      </ul>
+      <h3>Altri studi</h3>
+      <ul>
+        <li>Bruno M., Monteiro Melo H. P., Campanelli B., Loreto V. (2024), "A universal framework for inclusive 15-minute cities", Nature Cities 1, 633-641, <a href="https://doi.org/10.1038/s44284-024-00119-4" target="_blank" rel="noopener">doi:10.1038/s44284-024-00119-4</a> (Sony CSL). Misura un'altra cosa: nove categorie di servizi, anche cibo, sport e cultura, e per ogni esagono la media dei tempi verso le 20 sedi più vicine di ogni categoria. Noi guardiamo la sede più vicina di sei servizi</li>
+        <li>Centro Studi Tagliacarne, "Urban Pulse 15", comunicato del 17 aprile 2026. Dà il 47,1% per la provincia di Roma, ma misura un'altra cosa: la quota media di abitanti che raggiungono a piedi in 15 minuti 177 tipi di servizi privati, dal supermercato al parrucchiere. Conta la provincia e non il comune, e dice chi arriva ai servizi, mentre il nostro numero dice chi ne ha almeno uno lontano. I due numeri non si confrontano</li>
+      </ul>
+    </details>
+  </section>
+
+  <footer class="piede">
+    <p>Contiamo le visite in forma anonima, senza cookie e senza salvare l'indirizzo IP.</p>
+    <p>Codice e dati: <a href="https://github.com/urbe-hub/quartieri-roma-2026" target="_blank" rel="noopener">repository</a> · <a href="https://github.com/urbe-hub/quartieri-roma-2026/blob/main/THIRD_PARTY.md" target="_blank" rel="noopener">Licenze</a></p>
+    <p><a href="https://github.com/urbe-hub/quartieri-roma-2026/issues" target="_blank" rel="noopener">Segnala un errore</a></p>
+  </footer>
+</main>
+
+<script>
+/*<<LEAFLET_JS>>*/
+</script>
+<script>
+(function () {
+  "use strict";
+  // ====================================================================
+  // La Roma dei 15 minuti: gli esagoni abitati di copertura/copertura.json
+  // (prepara_copertura_15_minuti.py, formato v2) colorati per quanti dei sei servizi
+  // del numero (campo "conta") sono oltre soglia_m metri a piedi: 1, 2, 3 o piu'. Si
+  // colorano solo le celle da abitanti_min in su; la salute e' nel file ma non colora.
+  // Tocco su un esagono: il foglio con i servizi lontani e i minuti, la salute a parte e
+  // "Apri sulla mappa" (/#15=<lat>,<lon> del baricentro degli abitanti).
+  // Statistiche: solo tre gesti, mai valori ne' coordinate (MAPPA_TRACCIA, traccia.js).
+  // ====================================================================
+  var VERSIONI = /*<<VERSIONI>>*/;
+  var COPERTURA_URL = "/copertura/copertura.json";   // assoluto: la pagina sta su /15-minuti e /15-minuti/
+  var NOMI = { nido: "Nido", infanzia: "Scuola dell'infanzia", primaria: "Primaria", media: "Scuola media",
+               farmacie: "Farmacia", parchi: "Parco" };
+  var ROMA = [[41.655, 12.234], [42.141, 12.856]];   // riquadro del comune, finche' i dati non arrivano
+
+  var mappaBox = document.getElementById("mappa-box"), errEl = document.getElementById("mappa-errore");
+  var legenda = document.getElementById("legenda");
+  var foglio = document.getElementById("foglio"), foglioCorpo = document.getElementById("foglio-corpo");
+  var cop = { dati: null, passo: 0, idx: null, conta: [], salute: -1, sel: null };
+  var map = null;
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; });
+  }
+
+  // ---------- Geometria degli esagoni: la stessa di copEsagono e copQR nella mappa ----------
+  function centro(q, r) {
+    var e = cop.dati.esagono;
+    return [e.lato * Math.sqrt(3) * (q + r / 2), e.lato * 1.5 * r];   // metri nel piano locale
+  }
+  function esagono(q, r) {
+    var e = cop.dati.esagono, c = centro(q, r), out = [];
+    for (var k = 0; k < 6; k++) {
+      var a = Math.PI / 180 * (60 * k - 30);
+      out.push([e.lat0 + (c[1] + e.lato * Math.sin(a)) / e.ky, e.lon0 + (c[0] + e.lato * Math.cos(a)) / e.kx]);
+    }
+    return out;
+  }
+  // Coordinate assiali dell'esagono (a punta in alto) che contiene il punto.
+  function qrDi(ll) {
+    var e = cop.dati.esagono, x = (ll.lng - e.lon0) * e.kx, y = (ll.lat - e.lat0) * e.ky;
+    var qf = (Math.sqrt(3) / 3 * x - y / 3) / e.lato, rf = (2 / 3 * y) / e.lato, sf = -qf - rf;
+    var q = Math.round(qf), r = Math.round(rf), s = Math.round(sf);
+    var dq = Math.abs(q - qf), dr = Math.abs(r - rf), ds = Math.abs(s - sf);
+    if (dq > dr && dq > ds) q = -r - s; else if (dr > ds) r = -q - s;
+    return q + "," + r;
+  }
+  // Cella i, formato v2: q, r, abitanti, dx, dy, metri per categoria.
+  function campo(i, k) { return cop.dati.celle[i * cop.passo + k]; }
+  function metri(i, j) { return campo(i, 5 + j); }
+  function lontani(i) { return cop.conta.filter(function (j) { return metri(i, j) > cop.dati.soglia_m; }); }
+  function minuti(m) { return Math.max(1, Math.ceil(m / cop.dati.vel)); }
+  // Il baricentro degli abitanti della cella (da dove partono i tempi), a 4 decimali come la mappa.
+  function baricentro(i) {
+    var e = cop.dati.esagono, c = centro(campo(i, 0), campo(i, 1));
+    return [(e.lat0 + (c[1] + campo(i, 4)) / e.ky).toFixed(4), (e.lon0 + (c[0] + campo(i, 3)) / e.kx).toFixed(4)];
+  }
+
+  // ---------- Mappa ----------
+  function creaMappa() {
+    map = L.map("mappa", { zoomControl: true, attributionControl: false, minZoom: 9, maxZoom: 17,
+                           scrollWheelZoom: false, zoomSnap: 0.25 });
+    map.fitBounds(ROMA);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(map);
+    map.on("click", function (ev) { tocco(ev.latlng); });
+  }
+
+  function disegna() {
+    var d = cop.dati, n = d.celle.length / cop.passo, anelli = [[], [], []];
+    var sud = 90, nord = -90, ovest = 180, est = -180;
+    for (var i = 0; i < n; i++) {
+      if (campo(i, 2) < d.abitanti_min) continue;
+      var quanti = lontani(i).length;
+      if (!quanti) continue;
+      var anello = esagono(campo(i, 0), campo(i, 1));
+      anelli[Math.min(quanti, 3) - 1].push([anello]);
+      sud = Math.min(sud, anello[5][0]); nord = Math.max(nord, anello[2][0]);   // vertici in basso e in alto
+      ovest = Math.min(ovest, anello[3][1]); est = Math.max(est, anello[0][1]);
+    }
+    // Prima l'inquadratura sui dati (senza animazione: niente salto dopo il primo disegno), poi gli strati.
+    if (sud < nord) map.fitBounds([[sud, ovest], [nord, est]], { padding: [8, 8], animate: false });
+    // Bordo sottile dello stesso colore: chiude le fessure fra esagoni vicini e tiene visibili
+    // quelli isolati quando la citta' e' tutta nello schermo (un esagono e' largo 1-2 px).
+    map.createPane("esagoni").style.zIndex = 390;          // sotto il contorno dell'esagono scelto (overlay, 400)
+    var stile = getComputedStyle(document.documentElement), canvas = L.canvas({ pane: "esagoni", padding: 0.3 });
+    anelli.forEach(function (a, k) {
+      var tono = stile.getPropertyValue("--tono-" + (k + 1)).trim();
+      L.polygon(a, { renderer: canvas, pane: "esagoni", color: tono, weight: 0.8, opacity: 1, fillColor: tono,
+                     fillOpacity: 1, interactive: false }).addTo(map);
+    });
+    // Il browser puo' perdere il contesto 2D del canvas e ridarlo vuoto (Chromium appena aperta la
+    // pagina, sotto carico; i telefoni quando la scheda torna in primo piano): Leaflet non se ne
+    // accorge e la mappa resta senza esagoni. Al ripristino _update rifa' dimensioni e traslazione
+    // e ridisegna tutti gli strati (API interne di Leaflet 1.9.4, vendorizzato).
+    canvas._container.addEventListener("contextrestored", function () { if (map && canvas._map) canvas._update(); });
+  }
+
+  function errore() {
+    if (map) { map.remove(); map = null; }
+    chiudi();
+    mappaBox.hidden = true;
+    legenda.hidden = true;
+    errEl.hidden = false;
+  }
+
+  function avvia(d) {
+    if (!d || d.versione !== 2 || !d.esagono || !Array.isArray(d.celle) || !Array.isArray(d.categorie) || !Array.isArray(d.conta))
+      throw new Error("formato");
+    cop.dati = d; cop.passo = 5 + d.categorie.length; cop.idx = new Map();
+    cop.conta = d.conta.map(function (k) { return d.categorie.indexOf(k); });
+    cop.salute = d.categorie.indexOf("salute");
+    for (var i = 0; i * cop.passo < d.celle.length; i++) cop.idx.set(campo(i, 0) + "," + campo(i, 1), i);
+    disegna();
+  }
+
+  // ---------- Foglio dell'esagono ----------
+  function htmlFoglio(i) {
+    var d = cop.dati, h = "";
+    var cta = '<a class="cta" href="/#15=' + baricentro(i).join(",") + '">Apri sulla mappa</a>';
+    if (campo(i, 2) < d.abitanti_min) {
+      return '<h2 id="foglio-titolo" tabindex="-1">Qui abitano meno di ' + d.abitanti_min + ' persone</h2>' +
+        "<p>La mappa non colora questo esagono, ma i suoi abitanti entrano nel numero in testata.</p>" + cta;
+    }
+    var via = lontani(i), vicini = cop.conta.filter(function (j) { return via.indexOf(j) < 0; });
+    var tuttiOltre = via.length === cop.conta.length && via.every(function (j) { return metri(i, j) >= d.oltre_m; });
+    var tempo = function (m) { return m >= d.oltre_m ? "oltre un'ora" : minuti(m) + "\u00a0min"; };   // "46 min" non va a capo
+    if (tuttiOltre) {
+      h += '<h2 id="foglio-titolo" tabindex="-1">Oltre un\'ora a piedi</h2>' +
+        "<p>Non c'è una strada a meno di 300 metri, o quella più vicina non arriva ai servizi in meno di un'ora.</p>";
+    } else if (via.length) {
+      h += '<h2 id="foglio-titolo" tabindex="-1">Oltre i 15 minuti a piedi</h2><ul class="lontani">' + via.map(function (j) {
+        return "<li>" + escapeHtml(NOMI[d.categorie[j]] || d.categorie[j]) + " · " + tempo(metri(i, j)) + "</li>";
+      }).join("") + "</ul>";
+      if (vicini.length) h += "<p>Entro 15 minuti: " + escapeHtml(vicini.map(function (j) {
+        return (NOMI[d.categorie[j]] || d.categorie[j]).toLowerCase();
+      }).join(", ")) + "</p>";
+    } else {
+      h += '<h2 id="foglio-titolo" tabindex="-1">Tutti e sei entro 15 minuti</h2>';
+    }
+    if (cop.salute >= 0) {
+      h += "<h3>Salute, fuori dal numero</h3><ul><li>Casa della Comunità o pronto soccorso · " + tempo(metri(i, cop.salute)) +
+        " · fonti AGENAS e Regione Lazio</li></ul>" +
+        "<p>Non entrano nel numero perché servono bacini più grandi di un quartiere</p>";
+    }
+    return h + cta;
+  }
+
+  function chiudi() {
+    if (cop.sel && map) map.removeLayer(cop.sel);
+    cop.sel = null;
+    foglio.hidden = true;
+  }
+
+  function tocco(ll) {
+    if (!cop.dati) return;
+    var i = cop.idx.get(qrDi(ll));
+    if (i === undefined) { chiudi(); return; }          // nessun abitante qui: niente foglio vuoto
+    if (cop.sel) map.removeLayer(cop.sel);
+    cop.sel = L.polygon(esagono(campo(i, 0), campo(i, 1)), { color: "#1C2024", weight: 2.5,
+                                                             opacity: 1, fill: false, interactive: false }).addTo(map);
+    foglioCorpo.innerHTML = htmlFoglio(i);
+    foglio.hidden = false;
+    foglio.scrollTop = 0;
+    var titolo = document.getElementById("foglio-titolo");
+    if (titolo) try { titolo.focus({ preventScroll: true }); } catch (e) {}
+    scopri(ll);
+    try { if (window.MAPPA_TRACCIA) window.MAPPA_TRACCIA("15min-esagono"); } catch (e) {}
+  }
+  // Se il foglio copre l'esagono toccato la mappa si sposta: sul telefono sale sopra il foglio, sul
+  // desktop (foglio a sinistra) l'esagono va a meta' della parte libera.
+  function scopri(ll) {
+    var p = map.latLngToContainerPoint(ll), box = document.getElementById("mappa").getBoundingClientRect();
+    var f = foglio.getBoundingClientRect();
+    if (desktop()) {
+      var destra = f.right - box.left, alto = f.top - box.top;
+      if (p.x < destra + 24 && p.y > alto - 24) map.panBy([p.x - (destra + (box.width - destra) / 2), 0], { animate: true });
+      return;
+    }
+    var su = f.top - 48, y = box.top + p.y;
+    if (y > su && su > box.top + 40) map.panBy([0, y - su], { animate: true });
+  }
+  function desktop() { return window.matchMedia("(min-width: 1024px)").matches; }
+  // Sul telefono il foglio e' fisso in basso: quando la mappa esce dallo schermo si chiude, cosi'
+  // non resta sopra la classifica o il Metodo.
+  if (window.IntersectionObserver) {
+    new IntersectionObserver(function (voci) {
+      voci.forEach(function (v) { if (v.intersectionRatio < 0.2 && !foglio.hidden && !desktop()) chiudi(); });
+    }, { threshold: [0, 0.2] }).observe(document.getElementById("mappa"));
+  }
+
+  document.getElementById("foglio-chiudi").addEventListener("click", chiudi);
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && !foglio.hidden) chiudi(); });
+
+  // ---------- Statistiche: righe della classifica e parti del Metodo ----------
+  document.getElementById("classifica").addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("a.cl-riga");
+    if (!a) return;
+    var sezione = a.getAttribute("data-sezione");
+    try { if (window.MAPPA_TRACCIA) window.MAPPA_TRACCIA("15min-classifica", { sezione: sezione }); } catch (e) {}
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("#metodo details[data-parte]"), function (det) {
+    det.addEventListener("toggle", function () {
+      if (!det.open) return;
+      var parte = det.getAttribute("data-parte");
+      try { if (window.MAPPA_TRACCIA) window.MAPPA_TRACCIA("15min-metodo", { parte: parte }); } catch (e) {}
+    });
+  });
+
+  // ---------- Avvio: la mappa subito (le tessere arrivano mentre si scarica il file) ----------
+  try { creaMappa(); } catch (e) { errore(); return; }
+  if (!VERSIONI.copertura) { errore(); return; }
+  fetch(COPERTURA_URL + "?v=" + encodeURIComponent(VERSIONI.copertura)).then(function (r) {
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }).then(avvia).catch(errore);
+})();
+</script>
+</body>
+</html>

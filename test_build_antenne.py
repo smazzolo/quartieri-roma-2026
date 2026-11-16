@@ -19,6 +19,8 @@ import build  # noqa: E402
 @pytest.fixture
 def uscita(tmp_path, monkeypatch):
     monkeypatch.setattr(build, "ANTENNE_OUT", tmp_path / "dist" / "antenne")
+    # Nel sorgente la pagina parte spenta: i test la accendono per provarla.
+    monkeypatch.setattr(build, "ANTENNE_NEL_RILASCIO", True)
     return tmp_path / "dist" / "antenne"
 
 

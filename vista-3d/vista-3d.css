@@ -27,6 +27,8 @@
   transition: opacity 0.3s ease, transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .v3d-cartiglio[hidden] { display: none; }
+/* nel municipio, su desktop, con le sue cifre sotto i dati (.cifre-mun, stile della 2D) */
+.v3d-cartiglio.v3d-con-cifre { width: 300px; }
 .v3d-cartiglio.v3d-out { opacity: 0; transform: translateY(8px); }
 .v3d-nome {
   font-weight: 800; font-size: 26px; line-height: 1.1; letter-spacing: -0.02em;

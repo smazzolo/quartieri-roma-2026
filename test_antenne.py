@@ -256,9 +256,8 @@ def test_pratiche_campi_e_valori(dati):
             assert a.Municipi().nel_comune(p["lat"], p["lon"])
         for k in ("distanza_civico_m", "distanza_via_m"):
             assert p[k] is None or (isinstance(p[k], int) and p[k] >= 0)
-        if p["municipio"] == "V":
-            assert p["catasto"] is None or set(p["catasto"]) == {"foglio", "particella"}
-            assert p["codice_sito"]
+        for k in ("catasto", "codice_sito", "codici_sito", "nome_sito"):
+            assert k not in p, (p["id"], k)
 
 
 def test_regole_di_qualita(dati):

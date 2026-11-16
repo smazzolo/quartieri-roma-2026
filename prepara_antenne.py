@@ -3,7 +3,7 @@
 Antenne di telefonia mobile (stazioni radio base) dei Municipi II e V di Roma Capitale.
 
 Fonti: gli elenchi delle pratiche che i Municipi pubblicano ai sensi della Deliberazione
-dell'Assemblea Capitolina n. 27 del 27/09/2024 (comune.roma.it):
+dell'Assemblea Capitolina n. 78 del 27/09/2024 (comune.roma.it):
   - Municipio II: tre pagine HTML (2024, 2025, 2026) con una tabella protocollo | societa' |
     ubicazione e coordinate | tipo di intervento;
   - Municipio V: dieci PDF con testo (blocchi "Cod./Nome Sito ... Lat ... Long ..." a sinistra,
@@ -1089,9 +1089,13 @@ def controlli(tutte, siti, fonti_out):
     return out
 
 
+# Codice e nome del sito e dati catastali (foglio, particella) del Municipio V restano fuori dal
+# JSON pubblico: la pagina non li mostra e, con una visura, foglio e particella portano al
+# proprietario dell'immobile che ospita l'impianto (art. 7.1 c. 9 della DAC 78/2024: niente dati
+# caratteristici dell'impianto).
 CAMPI_PRATICA = ["id", "municipio", "fonte", "protocollo", "data_protocollo", "anno", "gestori", "gestore_originale",
                  "tipologia", "tipologia_originale", "indirizzo", "indirizzo_originale", "toponimo_ufficiale", "civico",
-                 "codice_sito", "codici_sito", "nome_sito", "catasto", "lat", "lon", "qualita", "formato_originale",
+                 "lat", "lon", "qualita", "formato_originale",
                  "coord_dichiarate", "distanza_civico_m", "distanza_via_m", "nel_municipio", "sito", "note"]
 
 

@@ -8,17 +8,34 @@ Serve pyosmium (pip install osmium), che non e' una dipendenza del build: il gra
 si rifa' solo quando si vuole aggiornare la rete, come importa_dati.py.
 
 Uso:
-    python3 prepara_rete_pedonale.py <centro-latest.osm.pbf>
+    python3 prepara_rete_pedonale.py <centro-latest.osm.pbf> [--estratto AAAA-MM-GG]
 
-Scrive data/rete/r<riga>_<colonna>.json, uno per riquadro, piu' data/rete/indice.json.
+Scrive data/rete/r<riga>_<colonna>.json, uno per riquadro, piu' data/rete/indice.json
+(con "estratto": la data dell'estratto, letta dall'header del file; --estratto serve
+solo se l'header non la riporta).
+
+Strade che NON entrano nella rete (vietate ai pedoni, anche se OSM le tratta da
+percorribili): quelle con motorroad=yes; e le strade trunk, primary, secondary,
+tertiary, unclassified (con i rispettivi _link) con sidewalk=no oppure maxspeed
+di almeno 70, a meno che sidewalk dichiari un marciapiede (both, left, right,
+yes, separate). Un maxspeed non numerico non toglie nulla.
+
+Ordine delle operazioni (conta): la rete si costruisce con TUTTE le strade percorribili,
+vietate comprese; si tiene la componente connessa piu' grande di quella rete, cosi' i
+frammenti staccati gia' nei dati OSM cadono come sempre; solo dopo si tolgono gli archi
+delle strade vietate e si TENGONO i pezzi che la rimozione lascia staccati (isole). Chi
+abita in un'isola resta senza cammino verso il resto, non si aggancia attraverso la
+strada tolta. Togliere le vietate prima della componente buttava le isole.
 Formato di un riquadro: {"e": [[a, b, metri, [lat0, lon0, dlat1, dlon1, ...]], ...]}
 dove a e b sono gli id dei nodi d'incrocio (comuni a tutti i riquadri) e il
 tracciato e' in interi da 1e-5 gradi, coordinate delta dopo la prima coppia.
 Nessun nome di strada: solo geometria.
 """
 
+import argparse
 import json
 import math
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -41,7 +58,51 @@ PEDONALI = {
 NO_ACCESSO = {"no", "private"}
 
 
+STRADE_VELOCI = {
+    "trunk", "trunk_link", "primary", "primary_link", "secondary", "secondary_link",
+    "tertiary", "tertiary_link", "unclassified",
+}
+CON_MARCIAPIEDE = {"both", "left", "right", "yes", "separate"}
+VELOCITA_MINIMA = 70
+
+
+def velocita(tags):
+    # Primo numero di maxspeed ("90 km/h" -> 90); testo non numerico -> 0.
+    try:
+        return int(str(tags.get("maxspeed", "0")).split()[0])
+    except (ValueError, IndexError):
+        return 0
+
+
+def vietata_ai_pedoni(tags):
+    if tags.get("motorroad") == "yes":
+        return True
+    if tags.get("highway") not in STRADE_VELOCI:
+        return False
+    if tags.get("sidewalk") in CON_MARCIAPIEDE:
+        return False
+    return tags.get("sidewalk") == "no" or velocita(tags) >= VELOCITA_MINIMA
+
+
+def data_estratto(pbf_path, ripiego=None):
+    # Data dell'estratto: osmosis_replication_timestamp dell'header, "AAAA-MM-GG".
+    reader = osmium.io.Reader(str(pbf_path))
+    try:
+        marca = reader.header().get("osmosis_replication_timestamp")
+    finally:
+        reader.close()
+    data = (marca or ripiego or "")[:10]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", data):
+        raise SystemExit("L'estratto non riporta la data nell'header: passala con --estratto AAAA-MM-GG")
+    return data
+
+
 def percorribile(tags):
+    return not vietata_ai_pedoni(tags) and ammessa_a_piedi(tags)
+
+
+def ammessa_a_piedi(tags):
+    # Le regole di accesso di OSM, senza il divieto di vietata_ai_pedoni.
     hw = tags.get("highway")
     foot = tags.get("foot")
     if foot in NO_ACCESSO:
@@ -108,10 +169,10 @@ def semplifica(punti, tolleranza_m=2.5):
 class Vie(osmium.SimpleHandler):
     def __init__(self):
         super().__init__()
-        self.vie = []          # liste di (id nodo, lat, lon)
+        self.vie = []          # (lista di (id nodo, lat, lon), vietata ai pedoni)
 
     def way(self, w):
-        if "highway" not in w.tags or not percorribile(w.tags):
+        if "highway" not in w.tags or not ammessa_a_piedi(w.tags):
             return
         nodi = []
         for n in w.nodes:
@@ -119,7 +180,7 @@ class Vie(osmium.SimpleHandler):
                 continue
             nodi.append((n.ref, n.location.lat, n.location.lon))
         if len(nodi) >= 2 and any(dentro(lat, lon) for _, lat, lon in nodi):
-            self.vie.append(nodi)
+            self.vie.append((nodi, vietata_ai_pedoni(w.tags)))
 
 
 def componente_maggiore(archi, n_nodi):
@@ -131,26 +192,24 @@ def componente_maggiore(archi, n_nodi):
             x = padre[x]
         return x
 
-    for a, b, _, _ in archi:
+    for a, b, *_ in archi:
         ra, rb = trova(a), trova(b)
         if ra != rb:
             padre[ra] = rb
     conta = defaultdict(int)
-    for a, _, _, _ in archi:
+    for a, *_ in archi:
         conta[trova(a)] += 1
     radice = max(conta, key=conta.get)
     return [e for e in archi if trova(e[0]) == radice]
 
 
-def main():
-    if len(sys.argv) != 2:
-        raise SystemExit("Uso: python3 prepara_rete_pedonale.py <file.osm.pbf>")
-    h = Vie()
-    h.apply_file(sys.argv[1], locations=True, idx="flex_mem")
-    print("Vie percorribili a piedi nel riquadro di Roma:", len(h.vie))
-
+def costruisci_archi(vie):
+    """Da vie [(nodi, vietata)], con nodi = [(id, lat, lon), ...], agli archi [a, b, metri, punti]
+    fra incroci. Componente maggiore sulla rete intera, poi via gli archi delle vietate e
+    si tengono le isole (vedi l'ordine nel commento in testa al file). Gli id dei nodi si
+    rinumerano da 0 sui soli archi rimasti."""
     uso = defaultdict(int)
-    for v in h.vie:
+    for v, _ in vie:
         for i, (nid, _, _) in enumerate(v):
             uso[nid] += 2 if i in (0, len(v) - 1) else 1
     incroci = {nid for nid, u in uso.items() if u >= 2}
@@ -162,8 +221,8 @@ def main():
             ids[nid] = len(ids)
         return ids[nid]
 
-    archi = []
-    for v in h.vie:
+    archi = []             # (a, b, metri, punti, vietata)
+    for v, vietata in vie:
         tratto = [v[0]]
         for nodo in v[1:]:
             tratto.append(nodo)
@@ -171,11 +230,32 @@ def main():
                 punti = [(lat, lon) for _, lat, lon in tratto]
                 lun = sum(metri(punti[i], punti[i + 1]) for i in range(len(punti) - 1))
                 if tratto[0][0] != nodo[0] and lun > 0:
-                    archi.append((id_di(tratto[0][0]), id_di(nodo[0]), lun, semplifica(punti)))
+                    archi.append((id_di(tratto[0][0]), id_di(nodo[0]), lun, semplifica(punti), vietata))
                 tratto = [nodo]
     print("Archi fra incroci:", len(archi))
     archi = componente_maggiore(archi, len(ids))
-    print("Archi nella rete connessa principale:", len(archi))
+    print("Archi nella rete connessa principale (vietate comprese):", len(archi))
+    archi = [e for e in archi if not e[4]]
+    print("Archi dopo aver tolto le strade vietate ai pedoni (isole comprese):", len(archi))
+
+    nuovo = {}
+    out = []
+    for a, b, lun, punti, _ in archi:
+        out.append((nuovo.setdefault(a, len(nuovo)), nuovo.setdefault(b, len(nuovo)), lun, punti))
+    return out
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Rete pedonale di Roma dall'estratto OSM")
+    parser.add_argument("pbf", help="file .osm.pbf dell'estratto")
+    parser.add_argument("--estratto", help="data AAAA-MM-GG, se l'header del file non la riporta")
+    args = parser.parse_args()
+    estratto = data_estratto(args.pbf, args.estratto)
+    h = Vie()
+    h.apply_file(args.pbf, locations=True, idx="flex_mem")
+    print("Vie percorribili a piedi nel riquadro di Roma:", len(h.vie))
+
+    archi = costruisci_archi(h.vie)
 
     riquadri = defaultdict(list)
     for a, b, lun, punti in archi:
@@ -200,6 +280,7 @@ def main():
         "passo_lat": PASSO_LAT, "passo_lon": PASSO_LON,
         "riquadri": sorted("%d_%d" % k for k in riquadri),
         "fonte": "OpenStreetMap (ODbL), estratto Geofabrik centro Italia",
+        "estratto": estratto,
     }, separators=(",", ":")))
     print("Riquadri:", len(riquadri), "· peso totale %.1f MB" % (totale / 1e6))
 

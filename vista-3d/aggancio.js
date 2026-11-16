@@ -226,6 +226,7 @@
           tipiAttivi: activeTipi,
           selezione: sel,
           via: viaPer3D(),
+          ciclabili: ciclabiliPer3D(),
           ingresso: ingresso,
           riduciMovimento: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
           mobile: suMobile(),
@@ -240,6 +241,8 @@
           },
           // nell'area la scheda della 2D (mostraInfo) sopra la 3D; fuori dall'area via
           onArea: schedaArea,
+          // desktop: le cifre del municipio nel cartiglio della 3D (riempiCifreMunicipio della 2D)
+          cifre: riempiCifreMunicipio,
           scheda: function () { return infoPanel.classList.contains("visible") ? infoPanel : null; },
           // telefono: il cartiglio della 2D in basso, sopra la 3D (spazio che occupa dal fondo)
           cartiglio: function () {
@@ -314,6 +317,7 @@
     function chiudi3d(applica, ripristina15) {
       if (!aperta) return;
       aperta = false; segna(false);
+      area3d = false; avvisoPiste();
       chiudiSchedaServizio();
       try { if (window.Vista3D) window.Vista3D.chiudi(); } catch (e) {}
       if (contenitore) { contenitore.hidden = true; contenitore.innerHTML = ""; contenitore.style.background = ""; }
@@ -341,7 +345,7 @@
         if (serviziPanelEl) posizionaServiziPanel();
       }
       if (ripristina15 && punto) {
-        q15Attiva(true, true);   // un ripristino: le statistiche non lo contano
+        q15Attiva(true, "3d");   // un ripristino: le statistiche non lo contano, le piste restano come sono
         if (punto !== true) q15Piazza(punto, !s);
       }
       if (dopoChiusura) { var f = dopoChiusura; dopoChiusura = null; f(); }
@@ -415,7 +419,10 @@
       var spazio = posizionaServiziPanel2D();
       if (!aperta || !areaServizi || !serviziPanelEl || mqTelefono.matches || !contenitore) return spazio;
       var wrap = document.getElementById("map-wrap").getBoundingClientRect();
-      serviziPanelEl.style.top = "12px";
+      // sotto la legenda delle piste ciclabili, se c'e' (aggancio.css), come nella 2D
+      var lg = legendEl.classList.contains("con-ciclabili") ? legendEl.getBoundingClientRect() : null;
+      var cima = lg && lg.height ? Math.round(lg.bottom - wrap.top + 10) : 12;
+      serviziPanelEl.style.top = cima + "px";
       serviziPanelEl.style.right = destraServizi(false) + "px";
       var fondo = wrap.bottom - 12, attr = contenitore.querySelector(".maplibregl-ctrl-bottom-right .maplibregl-ctrl");
       if (attr && attr.offsetHeight) fondo = Math.min(fondo, attr.getBoundingClientRect().top - 8);
@@ -426,7 +433,7 @@
         if (sch.right > pr.left && sch.left < pr.right && sch.top > pr.top) fondo = Math.min(fondo, sch.top - 10);
       }
       var testa = serviziPanelHead.getBoundingClientRect().height || 36;
-      spazio = Math.round(fondo - (wrap.top + 12) - testa - 13);
+      spazio = Math.round(fondo - (wrap.top + cima) - testa - 13);
       serviziPanelBody.style.maxHeight = Math.max(SERVIZI_CORPO_MIN, spazio) + "px";
       return spazio;
     };
@@ -610,6 +617,7 @@
     // arrivano a deseleziona della 2D: qui diventano una selezione della 3D.
     var infoPanel = document.getElementById("info-panel");
     function schedaArea(props) {
+      area3d = !!props; avvisoPiste();
       serviziArea(props);
       if (!props) {
         infoPanel.classList.remove("visible");
@@ -622,6 +630,17 @@
       mostraInfo(props);
       schedaAlta(false);
     }
+    // ---------- Piste ciclabili con la 3D aperta ----------
+    // Uno stato solo, quello della 2D (cicl.acceso): la casella in legenda (o nel foglio
+    // Livelli) lo cambia anche a 3D aperta, e la 3D lo riceve all'apertura (opt.ciclabili)
+    // e a ogni cambio (Vista3D.ciclabili). Il passaggio fra 2D e 3D non lo tocca. In 3D le
+    // piste stanno solo sul tetto della tessera d'area: senza area aperta, accese, l'avviso.
+    var area3d = false;
+    function avvisoPiste() { ciclSenzaTetto = aperta && !area3d; ciclabiliAvviso(); }
+    ciclabiliA3D = function () {
+      if (aperta && window.Vista3D && window.Vista3D.ciclabili) window.Vista3D.ciclabili(ciclabiliPer3D());
+    };
+
     // deseleziona della 2D tradotto in 3D: la x (e ogni altro percorso che lascia l'area)
     // porta sempre al municipio dell'area, da qualsiasi ingresso; li' "Vista d'insieme" resta
     // e porta a Roma. L'elenco si riallinea al municipio.

@@ -66,6 +66,14 @@ CORREZIONI = {
     "CORSO VITTORIO EMANUELE": "CORSO VITTORIO EMANUELE II",
     "VIA G. ALESSI": "VIA GALEAZZO ALESSI",
     "VIA MAZZINI": "VIALE GIUSEPPE MAZZINI",   # CAP 00195, Prati (non Via Maria Drago Mazzini)
+    "VIA DEI ROMAGNOLI": "VIALE DEI ROMAGNOLI",   # Ostia Antica: "Via" non basta, il toponimo dei civici e' Viale
+    "VIA S. GIOVANNI BOSCO": "VIALE S. GIOVANNI BOSCO",   # con "Via" si confondeva con la Piazza omonima
+    "VIA MIGIURTINA": "VIA MIGIURTINIA",
+    "VIACASSIA": "VIA CASSIA",   # nel file del Ministero "Via" e "Cassia" sono attaccati
+    # Ostia Lido (CAP 00122): le coordinate del Ministero cadono su Piazza della Rovere del Municipio I,
+    # che ha solo i civici 83-116; il 2/C esiste in Piazza Giuliano della Rovere, Ostia Lido. Alias
+    # globale: oggi nel file del Ministero non c'e' un'altra farmacia su Piazza della Rovere.
+    "PIAZZA DELLA ROVERE": "PIAZZA GIULIANO DELLA ROVERE",
 }
 TOPONIMI_DOPPI = re.compile(r"^(VIA|VIALE)\s+(?=(VIA|VIALE|PIAZZA|PIAZZALE|LARGO|CIRCONVALLAZIONE|LUNGOTEVERE|"
                             r"VICOLO|CORSO|STRADA)\b)", re.I)

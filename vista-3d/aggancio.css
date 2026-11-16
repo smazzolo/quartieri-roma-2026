@@ -47,3 +47,10 @@
      cosi' posizionaServiziPanel non li conta e le caselle hanno l'altezza della mappa. */
   body.vista-3d-on #servizi-panel { z-index: 1060; }
   body.vista-3d-on #inset, body.vista-3d-on #northarrow, body.vista-3d-on #q15-toggle { display: none; }
+  /* Desktop: la legenda della 2D resta sopra la 3D con le sole piste ciclabili (casella,
+     chiave e avviso): municipi e tipi la 3D li mostra da se'. Su telefono la legenda sta nel
+     foglio Livelli, che c'e' anche in 3D. Senza piste nel build resta coperta, come prima. */
+  body.vista-3d-on #map-wrap > #legend.con-ciclabili { z-index: 1060; }
+  body.vista-3d-on #map-wrap > #legend #legend-head, body.vista-3d-on #map-wrap > #legend #legend-body,
+  body.vista-3d-on #map-wrap > #legend .leg-types > div.lt { display: none; }
+  body.vista-3d-on #map-wrap > #legend .leg-types, body.vista-3d-on #map-wrap > #legend.collapsed .leg-types { display: flex; border-top: 0; }

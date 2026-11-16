@@ -1,0 +1,35 @@
+{
+ "escluse": {
+  "QU.XV.02": "smentita-sul-posto",
+  "QU.XV.19": "smentita-sul-posto",
+  "QU.VI.31": "smentita-sul-posto",
+  "QU.VII.22": "non-regge-alle-varianti-del-parco",
+  "QU.IX.16": "non-regge-alle-varianti-del-parco",
+  "QU.VII.23": "non-regge-alle-varianti-del-parco",
+  "QU.XV.03": "non-regge-alle-varianti-del-parco",
+  "QU.X.18": "non-regge-alle-varianti-del-parco",
+  "QU.IX.11": "non-regge-alle-varianti-del-parco",
+  "QU.VI.12": "non-regge-alle-varianti-del-parco",
+  "QU.XV.18": "non-regge-alle-varianti-del-parco",
+  "QU.XV.20": "non-regge-alle-varianti-del-parco",
+  "QU.X.16": "dipende-dalla-rete",
+  "QU.X.22": "dati-da-riverificare",
+  "QU.IX.21": "dati-da-riverificare",
+  "QU.VII.18": "dati-da-riverificare",
+  "QU.VI.29": "dati-da-riverificare"
+ },
+ "note": {
+  "QU.XV.15": "non verificata sul posto",
+  "QU.IX.31": "con cautela",
+  "QU.XI.12": "non verificata sul posto",
+  "QU.IX.33": "solo il nido, confermato",
+  "QU.IX.04": "solo il nido, confermato"
+ },
+ "solo_media": {
+  "QU.X.15": "con cautela",
+  "QU.IX.13": "con cautela: a 18 minuti ne resta meno di un terzo",
+  "QU.VII.27": "per la media, non per la primaria",
+  "QU.X.11": "per la media, con cautela"
+ },
+ "una_categoria_confermata": ["QU.IX.33", "QU.IX.04"]
+}

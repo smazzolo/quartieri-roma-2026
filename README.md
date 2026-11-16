@@ -8,12 +8,18 @@ La mappa è online su [romaquartieri.it](https://romaquartieri.it/).
 
 ## Novità
 
-Nella prossima versione:
+Con le versioni dal 5 al 14 novembre 2026:
 
+- la pagina `/15-minuti`, con la classifica delle aree per quanto si raggiunge a piedi, e la copertura a esagoni accesa sulla mappa (vedi "La città dei 15 minuti")
 - una nuova famiglia di servizi, Trasporti: 73 stazioni della metro, 105 fermate del tram (le fermate omonime vicine sono un punto solo) e 73 stazioni dei treni (FL1-FL8, Leonardo Express, Metromare, Roma-Viterbo), con le linee nella scheda
 - i 15 minuti anche in bici: un interruttore A piedi | In bici nel pannello, a circa 15 km/h sulla rete stradale, con i sensi unici, i sampietrini e le aree pedonali
-- le piste ciclabili sulla mappa 2D (circa 295 km di piste separate e 27 km di corsie sulla strada nel Comune di Roma, da OpenStreetMap), dalla legenda o dal pannello dei 15 minuti in bici
-- nella scheda d'area, "Il Municipio X in cifre": la spesa del municipio per abitante nel 2026 (con la posizione fra i 15) e i progetti PNRR e Giubileo 2025 sul suo territorio, con il link "Tutti i conti del Municipio X" a Roma in chiaro, il sito dei conti dei municipi (vedi "Il municipio in cifre")
+- le piste ciclabili sulla mappa, in 2D e sul tetto dell'area aperta in 3D (circa 295 km di piste separate e 27 km di corsie sulla strada nel Comune di Roma, da OpenStreetMap), dalla legenda o dal pannello dei 15 minuti in bici
+- la lente Ciclabili e la pagina `/ciclabili`: piste percorribili, in corso e previste dal Biciplan, il GRAB e la timeline dal 2008
+- nel riquadro del municipio, "Il Municipio X in cifre": la spesa del municipio per abitante nel 2026 (con la posizione fra i 15) e i progetti PNRR e Giubileo 2025 sul suo territorio, con il link "Tutti i conti del Municipio X" a Roma in chiaro, il sito dei conti dei municipi (vedi "Il municipio in cifre")
+- la pagina `/antenne/` (beta): le pratiche per antenne di telefonia mobile pubblicate dai Municipi II e V e i luoghi sensibili vicini (vedi "Antenne (beta)")
+- un tocco sullo sfondo della mappa torna alla Vista d'insieme, in 2D e in 3D, e il logo porta al sito di Urbe Hub
+
+Grazie a chi ha contribuito: Matteo ([@Matteoikarieth96](https://github.com/Matteoikarieth96)) per trasporti, 15 minuti in bici e piste ([PR #4](https://github.com/urbe-hub/quartieri-roma-2026/pull/4)) e per il municipio in cifre ([PR #6](https://github.com/urbe-hub/quartieri-roma-2026/pull/6)), bianc8 ([@bianc8](https://github.com/bianc8)) per il tocco sullo sfondo e il logo ([PR #2](https://github.com/urbe-hub/quartieri-roma-2026/pull/2)), Frankc ([@francescocirulli](https://github.com/francescocirulli)) per le antenne ([PR #5](https://github.com/urbe-hub/quartieri-roma-2026/pull/5)). Le antenne e il municipio in cifre sono nati all'Agentic Hack Rome del 13 e 14 novembre 2026 a Urbe Hub: le antenne rispondono alla sfida dell'hackathon sulla mappatura degli impianti di telefonia mobile, il municipio in cifre viene da Roma in chiaro, un altro progetto dell'hackathon.
 
 Con la versione del 2 novembre 2026:
 
@@ -49,7 +55,8 @@ Scrive la cartella `dist/`:
 - `servizi/servizi.json`: i servizi del focus e dei 15 minuti, un file solo (circa 0,6 MB)
 - `rete/`: la rete pedonale in riquadri, caricata solo attorno al punto scelto (circa 20 MB)
 - `rete-bici/`: la rete per la bici, negli stessi riquadri (circa 19 MB; serve per il build di produzione)
-- `ciclabili/ciclabili.json`: le piste e le corsie ciclabili da disegnare (circa 90 KB)
+- `piste/ciclabili.json` e `piste/biciplan.json`: le piste e le corsie da disegnare (circa 90 KB) e il Biciplan con stato, GRAB e timeline, caricato solo quando si apre la lente Ciclabili
+- `ciclabili/index.html`: la pagina `/ciclabili` (come leggere i tre numeri, Biciplan, GRAB, timeline, fonti), con i km scritti a build da `data/ciclabili/biciplan.json`; l'elenco delle inaugurazioni compare solo se `data/ciclabili/inaugurazioni.json` ha `approvato: true`
 - `3d/`: MapLibre GL (con la sua licenza) e il modulo della vista 3D, scaricati solo al primo tocco su "3D"
 - `OFL.txt` e `leaflet-LICENSE.txt`: le licenze del font Montserrat e di Leaflet
 - `og.png`: l'immagine di anteprima per i social
@@ -106,7 +113,7 @@ Le salite non sono contate (OpenStreetMap non ha le quote): i tempi sono indicat
 python3 prepara_rete_bici.py centro-latest.osm.pbf
 ```
 
-Lo script scrive `data/rete-bici/` (non nel repository, come la rete pedonale) e `data/ciclabili/ciclabili.json` (nel repository). Senza `data/rete-bici/` il build di anteprima non si ferma e la mappa esce solo col calcolo a piedi; quello di produzione si ferma, a meno di `--senza-bici`. In `ciclabili.json` restano solo i tratti che toccano il Comune di Roma: le piste separate (cycleway, cycleway=track e i percorsi ciclopedonali segnati per le bici) col tratto pieno, le corsie sulla strada (cycleway=lane) col tratteggio. Restano fuori i tratti in costruzione, progettati, dismessi o con l'apertura in una data futura, e le corsie preferenziali aperte alle bici (share_busway), che contano solo come velocità. Le piste ciclabili si accendono dalla legenda della 2D e da sole quando si passa in bici; in 3D non si vedono.
+Lo script scrive `data/rete-bici/` (non nel repository, come la rete pedonale) e `data/ciclabili/ciclabili.json` (nel repository). Senza `data/rete-bici/` il build di anteprima non si ferma e la mappa esce solo col calcolo a piedi; quello di produzione si ferma, a meno di `--senza-bici`. In `ciclabili.json` restano solo i tratti che toccano il Comune di Roma: le piste separate (cycleway, cycleway=track e i percorsi ciclopedonali segnati per le bici) col tratto pieno, le corsie sulla strada (cycleway=lane) col tratteggio. Restano fuori i tratti in costruzione, progettati, dismessi o con l'apertura in una data futura, e le corsie preferenziali aperte alle bici (share_busway), che contano solo come velocità. Le piste ciclabili si accendono dalla legenda (su telefono dal foglio Livelli) e da sole quando si passa in bici; la casella è una sola per la 2D e la 3D. In 3D si vedono sul tetto della tessera dell'area aperta, ritagliate sul suo contorno; a Roma e nel municipio la legenda avvisa di aprire un'area.
 
 Lo strato della copertura qui sotto è spento nel rilascio del 2026-11-02: `COPERTURA_NEL_RILASCIO = False` in `build.py`, e la 2D esce come senza il file (niente esagoni, legenda né fonte GHS-POP). Il codice resta; con `True` torna tutto.
 
@@ -154,9 +161,10 @@ Lo script si carica `async` (un server lento non ferma la pagina né l'intro), r
 Gli eventi non portano mai testo scritto da chi visita né la sua posizione, solo valori da elenchi chiusi:
 
 - `municipio` (numero romano), `quartiere` (nome dell'area e municipio), `via` (nome dallo stradario), `servizio` (categoria);
-- `ricerca-vuota` (una ricerca senza risultati, senza il testo), `15-minuti` (la modalità accesa, con `modo`: piedi o bici), `ciclabili` (le piste accese da chi visita), `vista` (3D o 2D, dal tasto);
+- `lente` (la lente scelta da chi visita, con `nome`: quartieri, 15 o ciclabili), `ciclabili-scheda` (una scheda aperta, con `gruppo`: fatta, in-corso, prevista, grab o osm), `ciclabili-ricerca` (un risultato scelto, con `tipo`: tratta, grab o via; mai il testo cercato), `ciclabili-timeline` (con `azione`: play o cursore);
+- `ricerca-vuota` (una ricerca senza risultati, senza il testo), `15-minuti` (la modalità accesa, con `modo`: piedi o bici), `15-minuti-modo` (il passaggio fra a piedi e in bici, con `modo`), `ciclabili` (le piste accese da chi visita), `vista` (3D o 2D, dal tasto);
 - `condividi` (cosa: area, via, 15-minuti, municipio, pagina), `dove-sono` (solo l'esito: ok, negato, errore), `intro` (completa o saltata);
-- `link-condiviso` (la pagina aperta da un link, solo il tipo: area, via, 15-minuti, municipio, 3d, presentazione, copertura, altro; un ricaricamento o avanti e indietro non contano).
+- `link-condiviso` (la pagina aperta da un link, solo il tipo: area, via, 15-minuti, municipio, 3d, presentazione, copertura, ciclabili, altro; un ricaricamento o avanti e indietro non contano).
 
 Con Global Privacy Control acceso la pagina non manda nulla, come con Do Not Track.
 
@@ -207,7 +215,7 @@ La stessa cornice vale in 3D.
 
 ## Il municipio in cifre
 
-In fondo alla scheda d'area, sotto "Il Municipio X in cifre", ci sono due cifre del municipio in cui l'area si trova. Sono del municipio, non dell'area:
+Quando si sceglie un municipio, il suo riquadro mostra "Il Municipio X in cifre": nella barra laterale della 2D e nel cartiglio della 3D su desktop, nel cartiglio in basso su telefono (in forma corta). Dentro un'area non compare: sono cifre del municipio, non delle sue aree. Le cifre sono due:
 
 - la spesa del municipio per abitante: gli stanziamenti di spesa (competenza 2026) che il PEG 2026-2028 di Roma Capitale (Allegato A, DGC 110/2026) assegna alle strutture del municipio, divisi per i residenti al 31/12/2025 (Annuario statistico 2025, Tab. 1.2), con la posizione fra i 15 municipi (1° = valore più alto). Non sono pagamenti e non comprendono la spesa dei dipartimenti centrali sul territorio;
 - i progetti PNRR e Giubileo 2025 collocati in un solo municipio, dalle pagine progetti di Roma Capitale: il numero e la somma dei fondi del programma assegnati (non pagamenti). Un progetto senza importo conta nel numero ma non nella somma, e la scheda lo dice ("di cui N senza importo"). Restano fuori i progetti su più municipi o su tutta la città.

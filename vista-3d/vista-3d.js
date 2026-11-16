@@ -45,6 +45,7 @@
  *                                 true restituisce se ha cambiato qualcosa
  *     opt.onErrore(messaggio)     la 3D non puo' continuare (WebGL perso, Map non creata)
  *     opt.via                     facoltativa: la via aperta, come in Vista3D.via
+ *     opt.ciclabili               facoltativa: le piste ciclabili accese, come in Vista3D.ciclabili
  *     opt.ingresso                facoltativa, solo per Roma all'avvio: la 3D nasce sotto l'intro,
  *                                 piatta, sovrapposta al disegno e con lo stesso aspetto (fondo crema,
  *                                 il solo contorno di Roma), e aspetta il via; al via Roma si compone
@@ -71,6 +72,10 @@
  *                                 opt.attive e ridisegna i servizi (icone nell'area, numeri nel municipio)
  *   Vista3D.via(v)                la via aperta { nome, linee: [[[lon, lat], ...]] } (o null): si dipinge
  *                                 sul tetto delle tessere d'area che attraversa
+ *   Vista3D.ciclabili(d)          le piste ciclabili accese nella 2D { piste: [[[lon, lat], ...], ...],
+ *                                 corsie: [...] } (o null, spente): si dipingono solo sul tetto della
+ *                                 tessera d'area, ritagliate sul contorno, sotto la via. Niente linee a
+ *                                 terra: finirebbero sotto le tessere.
  *   Vista3D.selezione()           selezione corrente
  *   Vista3D.chiudi()              distrugge la Map (una sola istanza alla volta)
  *   Vista3D.stato()               { aperta, pronta, livello, munK } (per i test)
@@ -102,6 +107,9 @@
   // tile arrivano dalla rete: oltre questa attesa (ms) si sale col tetto a colore pieno.
   var ATTESA_CARTA = 2000;
   var VELO = { colore: "#1C2024", opacita: 0.38 };
+  // Piste ciclabili sulla carta del tetto (S.cicl, da Vista3D.ciclabili): i colori della 2D
+  // (CICL_COLORE del template, alone bianco a 0,75) e gli spessori della 2D per `scala`.
+  var CICL = { colore: "rgba(30,122,69,0.95)", alone: "rgba(255,255,255,0.75)", scala: 1.25 };
   var MASCHERA = { colore: "#ffffff", opacita: 0.58 };
   // Roma intera: ingresso dall'alto verso una vista inclinata.
   // Le aree si alzano per tipo (H_TIPO, in metri) staccate da una fuga di ~38 m, e la
@@ -202,6 +210,15 @@
   function tipoAttivo(k) { var e = cache.byCode[k]; return !!e && S.tipi[e.p.tipo] !== false; }
 
   function poligoni(g) { return g.type === "Polygon" ? [g.coordinates] : (g.type === "MultiPolygon" ? g.coordinates : []); }
+  // il riquadro [ovest, sud, est, nord] di una linea [[lon, lat], ...]
+  function rettangolo(l) {
+    var b = [Infinity, Infinity, -Infinity, -Infinity];
+    l.forEach(function (q) {
+      if (q[0] < b[0]) b[0] = q[0]; if (q[1] < b[1]) b[1] = q[1];
+      if (q[0] > b[2]) b[2] = q[0]; if (q[1] > b[3]) b[3] = q[1];
+    });
+    return b;
+  }
   function bbox(g, b) {
     b = b || [180, 90, -180, -90];
     poligoni(g).forEach(function (pol) { pol[0].forEach(function (p) {
@@ -479,6 +496,9 @@
   // margine). Nell'area c'e' la scheda della 2D: su telefono chiusa in basso (la sua altezza
   // piu' 16 px), su desktop in basso a sinistra (l'area si inquadra alla sua destra).
   var CARTIGLIO_SPAZIO = { tel: 104, desk: 130 }, SPAZIO_MIN = 120;
+  // desktop, nel municipio: il cartiglio con le cifre (largo CIFRE_LARG px, in basso a sinistra)
+  // e' alto quanto mezza mappa: il municipio si inquadra alla sua destra
+  var CIFRE_LARG = 300;
   function schedaSopra() {
     var el = S.livello === "area" && S.opt.scheda ? S.opt.scheda() : null;
     return el && el.offsetHeight ? el : null;
@@ -539,6 +559,7 @@
       scelta.left = v[0]; scelta.right = v[1]; scelta.top = h[0]; scelta.bottom = h[1];
       return scelta;
     }
+    if (S.livello === "municipio" && S.opt.cifre) return { top: 70, bottom: 70, left: 14 + CIFRE_LARG + 30, right: 70 };
     return { top: 70, bottom: CARTIGLIO_SPAZIO.desk, left: 70, right: 70 };
   }
   // Nord in alto, come la 2D, nel municipio e nell'area (bearing 0); Roma intera ruotata (ROMA_BEARING).
@@ -826,8 +847,9 @@
   // tile arrivano il tetto e' il colore pieno del municipio, poi la carta lo sostituisce
   // nello stesso fotogramma. Niente addLayer ne' setData durante le transizioni: lo strato
   // c'e' da subito. Una via aperta (S.via) si dipinge sulla carta, ritagliata sul contorno,
-  // come la 2D: inchiostro scuro col bordo bianco. La carta senza via resta (c.nuda): la via
-  // si toglie o cambia senza ricaricare le tile (c.rifai), e nessuna superficie in piu'.
+  // come la 2D: inchiostro scuro col bordo bianco. Le piste ciclabili accese (S.cicl) si
+  // dipingono allo stesso modo, sotto la via. La carta senza via ne' piste resta (c.nuda):
+  // si tolgono o cambiano senza ricaricare le tile (c.rifai), e nessuna superficie in piu'.
   function caricaCarta(e, col, z, W) {
     var zt = Math.max(10, Math.min(18, Math.round(z) + 1)), n, x0, y0, x1, y1;
     var tx = function (lon, k) { return (lon + 180) / 360 * k; };
@@ -863,33 +885,63 @@
     };
     // la via larga come nella 2D (9 px il bordo, 5 l'inchiostro) alla camera d'arrivo
     var pxTex = mppA(c.lat, z) / mppTex;
-    var conVia = function (cv) {
-      var v = S && S.via, b = e.box;
-      c.via = ""; c.viaUsata = v;
-      if (!v) return cv;
-      // i tratti della via che toccano il riquadro dell'area
-      var tratti = v.linee.filter(function (l) {
-        var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-        l.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
-        return x0 <= b[2] && x1 >= b[0] && y0 <= b[3] && y1 >= b[1];
-      });
-      if (!tratti.length) return cv;
-      var o = document.createElement("canvas"), g = o.getContext("2d"), via = new Path2D();
+    var b = e.box;
+    var tocca = function (bb) { return bb[0] <= b[2] && bb[2] >= b[0] && bb[1] <= b[3] && bb[3] >= b[1]; };
+    var traccia = function (linee) {
+      var p = new Path2D();
+      linee.forEach(function (l) { l.forEach(function (q, i) {
+        var px = (tx(q[0], n) - x0) * 256, py = (ty(q[1], n) - y0) * 256;
+        if (i) p.lineTo(px, py); else p.moveTo(px, py);
+      }); });
+      return p;
+    };
+    // Sopra le tile, in quest'ordine: le piste ciclabili (S.cicl), il bordo amaranto di
+    // nuovo (le piste non lo coprono), la via. Tutto ritagliato sul contorno.
+    var dipingi = function (cv) {
+      var v = S && S.via, p = S && S.cicl;
+      c.via = ""; c.viaUsata = v; c.piste = 0; c.ciclUsate = p;
+      // i tratti della via e delle piste che toccano il riquadro dell'area
+      var tratti = v ? v.linee.filter(function (l) { return tocca(rettangolo(l)); }) : [];
+      var piste = [], corsie = [];
+      if (p) p.tratti.forEach(function (t) { if (tocca(t.b)) (t.corsia ? corsie : piste).push(t.l); });
+      if (!tratti.length && !piste.length && !corsie.length) return cv;
+      var o = document.createElement("canvas"), g = o.getContext("2d");
       o.width = cv.width; o.height = cv.height;
       g.drawImage(cv, 0, 0);
-      tratti.forEach(function (l) { l.forEach(function (q, i) {
-        var px = (tx(q[0], n) - x0) * 256, py = (ty(q[1], n) - y0) * 256;
-        if (i) via.lineTo(px, py); else via.moveTo(px, py);
-      }); });
       g.save(); g.clip(contorno, "evenodd");
       g.lineCap = "round"; g.lineJoin = "round";
-      g.strokeStyle = "rgba(255,255,255,0.95)"; g.lineWidth = 9 * pxTex; g.stroke(via);
-      g.strokeStyle = "#241B1A"; g.lineWidth = 5 * pxTex; g.stroke(via);
+      if (piste.length || corsie.length) {
+        // come la 2D (alone bianco 5 px, pista 2,6 px piena, corsia 2,4 px a trattini di 5),
+        // un poco piu' larghe: la carta del tetto si guarda inclinata
+        var k = CICL.scala * pxTex, pp = traccia(piste), pc = traccia(corsie);
+        g.strokeStyle = CICL.alone; g.lineWidth = 5 * k; g.stroke(pp); g.stroke(pc);
+        g.strokeStyle = CICL.colore; g.lineWidth = 2.6 * k; g.stroke(pp);
+        g.lineCap = "butt"; g.setLineDash([5 * k, 5 * k]); g.lineWidth = 2.4 * k; g.stroke(pc);
+        g.setLineDash([]); g.lineCap = "round";
+        c.piste = piste.length + corsie.length;   // nel riquadro: prima del ritaglio sul contorno
+      }
       g.restore();
-      c.via = v.nome;
+      if (c.piste) bordoTetto(g);
+      if (tratti.length) {
+        var via = traccia(tratti);
+        g.save(); g.clip(contorno, "evenodd");
+        g.lineCap = "round"; g.lineJoin = "round";
+        g.strokeStyle = "rgba(255,255,255,0.95)"; g.lineWidth = 9 * pxTex; g.stroke(via);
+        g.strokeStyle = "#241B1A"; g.lineWidth = 5 * pxTex; g.stroke(via);
+        g.restore();
+        c.via = v.nome;
+      }
       return o;
     };
-    var pubblica = function (cv) { c.nuda = cv; c.canvas = conVia(cv); c.ver++; if (S && S.map) S.map.triggerRepaint(); };
+    // La carta dipinta di prima si libera subito (larga 0): fino a 4096 px di lato, su telefono
+    // le tele in attesa del garbage collector sforano la memoria. La texture ne ha gia' la
+    // copia, o non la carichera' piu' (c.canvas e' gia' quella nuova). La nuda resta.
+    var pubblica = function (cv) {
+      var prima = c.canvas;
+      c.nuda = cv; c.canvas = dipingi(cv); c.ver++;
+      if (prima && prima !== cv && prima !== c.canvas) prima.width = prima.height = 0;
+      if (S && S.map) S.map.triggerRepaint();
+    };
     c.rifai = function () { if (c.nuda) pubblica(c.nuda); };
     var base = document.createElement("canvas"), gb = base.getContext("2d");
     base.width = larg; base.height = alt;
@@ -1133,21 +1185,23 @@
     d.innerHTML =
       '<button type="button" class="v3d-reset" hidden>&#8592;&nbsp; Vista d\'insieme</button>' +
       '<div class="v3d-cartiglio v3d-out" aria-live="polite">' +
-        '<div class="v3d-nome"></div><div class="v3d-meta"></div>' +
+        '<div class="v3d-nome"></div><div class="v3d-meta"></div><div class="v3d-cifre cifre-mun" hidden></div>' +
       '</div>' +
       // stesse classi del tooltip dei servizi della 2D (stile e freccia identici)
       '<div class="v3d-popup leaflet-tooltip servizio-tooltip leaflet-tooltip-top" role="status" hidden></div>';
     el.appendChild(d);
     S.ui = {
       reset: d.querySelector(".v3d-reset"), cart: d.querySelector(".v3d-cartiglio"),
-      nome: d.querySelector(".v3d-nome"), meta: d.querySelector(".v3d-meta"), popup: d.querySelector(".v3d-popup")
+      nome: d.querySelector(".v3d-nome"), meta: d.querySelector(".v3d-meta"), popup: d.querySelector(".v3d-popup"),
+      cifre: d.querySelector(".v3d-cifre")
     };
     S.ui.reset.addEventListener("click", function () { scegli({ tipo: "roma" }); });
   }
 
   // Il cartiglio (piccolo: nome e una riga di dati) non si ricrea: cambia il testo dentro
   // gli stessi elementi, con una dissolvenza breve solo se il nome cambia davvero.
-  function cartiglio(nome, meta, medio) {
+  // arabo: nel municipio, su desktop, sotto i dati le sue cifre (opt.cifre, dalla 2D).
+  function cartiglio(nome, meta, medio, arabo) {
     var u = S.ui, gen = S.gen;
     var cambia = u.nome.textContent !== nome || u.cart.hidden;
     if (cambia) u.cart.classList.add("v3d-out");
@@ -1155,6 +1209,9 @@
       if (S.gen !== gen) return;
       u.cart.hidden = false;
       u.meta.innerHTML = meta;
+      var cifre = arabo != null && !S.opt.mobile && S.opt.cifre ? S.opt.cifre(u.cifre, arabo, false) : false;
+      if (!cifre) { u.cifre.textContent = ""; u.cifre.hidden = true; }
+      u.cart.classList.toggle("v3d-con-cifre", !!cifre);
       if (cambia) { u.nome.textContent = nome; u.nome.classList.toggle("v3d-nome-medio", !!medio); }
       adattaNome();
       // un fotogramma a v3d-out dopo hidden = false, cosi' la dissolvenza in entrata parte
@@ -1954,7 +2011,7 @@
       dopo(1365, function () {
         conServizi(function (p) { return p.props.municipio === rom; }, function (punti) { mostraServizi(punti, "municipio"); });
       });
-      cartiglio("Municipio " + rom, "<b>" + n + "</b> aree · <b>" + esc(km2(kmq)) + "</b>", true);
+      cartiglio("Municipio " + rom, "<b>" + n + "</b> aree · <b>" + esc(km2(kmq)) + "</b>", true, m);
       return;
     }
 
@@ -2011,7 +2068,7 @@
         if (S.gen !== gen) return;
         S.focus = { codice: sel.codice, H: H }; S.carta = carta;
         // la via cambiata fra il carico della carta e questo momento (tile gia' in cache)
-        if (carta.viaUsata !== S.via) carta.rifai();
+        if (carta.viaUsata !== S.via || carta.ciclUsate !== S.cicl) carta.rifai();
         map.getSource("focus").setData({ type: "FeatureCollection", features: [{ type: "Feature", properties: { codice: sel.codice, col: col }, geometry: e.g }] });
         altezzaFocus(0);
         // Si sale con la forma nuova nelle tessere della sorgente (setData e' asincrono): nei
@@ -2183,7 +2240,7 @@
     var c = prepara(opt);
     S = { opt: opt, el: opt.contenitore, reg: registro(opt), gen: 0, timer: [], tween: {}, st: {}, t: 1, sel: null, livello: "",
           pronta: false, map: null, ui: null, puntiFocus: null, focus: null, focusH: 0, etichette: [], marcatori: [], zoomArrivo: null,
-          giu: { codice: null, carta: null, h: 0 }, via: viaValida(opt.via),
+          giu: { codice: null, carta: null, h: 0 }, via: viaValida(opt.via), cicl: ciclValide(opt.ciclabili),
           tipi: copiaTipi(opt.tipiAttivi), munK: 0, munM: null, munCodici: [], munChiave: "", munKt: 0, munW: 10, munGen: 0, munFino: 0,
           romaH: {}, romaSu: false, romaFermo: null, hovM: null, veloOp: {}, veloG: {}, veloSalti: 0 };
     // Con l'intro c'e' sempre il mosaico, anche se la 3D arriva a intro finita (attesa scaduta,
@@ -2606,7 +2663,30 @@
   function via(v) {
     if (!S) return;
     S.via = viaValida(v);
-    [S.carta, S.giu.carta].forEach(function (c) { if (c && c.rifai) c.rifai(); });
+    rifaiTetti();
+  }
+  // La carta della attiva sempre (torna su se si riapre la stessa area); la uscente solo
+  // mentre si vede: a terra non torna piu' attiva, e spesso e' la stessa carta della attiva,
+  // preparata in anticipo (preparaGiu). Ogni rifai e' una tela nuova fino a 4096 px di lato.
+  function rifaiTetti() {
+    if (S.carta && S.carta.rifai) S.carta.rifai();
+    var g = S.giu.carta;
+    if (g && g !== S.carta && S.giu.h >= 2 && g.rifai) g.rifai();
+  }
+  // Le piste ciclabili della 2D (o null): ogni tratto col suo riquadro, calcolato una volta.
+  // Come per la via, si ridipingono le carte del tetto (rifaiTetti) senza ricaricare le tile.
+  function ciclValide(d) {
+    if (!d || !(d.piste || d.corsie)) return null;
+    var tratti = [];
+    [[d.piste, false], [d.corsie, true]].forEach(function (x) {
+      (x[0] || []).forEach(function (l) { if (l && l.length > 1) tratti.push({ l: l, b: rettangolo(l), corsia: x[1] }); });
+    });
+    return tratti.length ? { tratti: tratti } : null;
+  }
+  function ciclabili(d) {
+    if (!S) return;
+    S.cicl = ciclValide(d);
+    rifaiTetti();
   }
 
   function chiudi() {
@@ -2633,6 +2713,7 @@
     filtraTipi: filtraTipi,
     attiveCambiate: attiveCambiate,
     via: via,
+    ciclabili: ciclabili,
     chiudiPopup: chiudiPopup,
     selezione: function () { return S ? S.sel : null; },
     mappa: function () { return S ? S.map : null; },   // per i test e le misure
@@ -2661,6 +2742,10 @@
     // il tetto della tessera d'area: "carta" (le tile OSM), "colore" (il pieno del municipio) o ""
     tetto: function () { return S && S.carta && S.focusVis === "visible" ? (S.carta.pronta ? "carta" : "colore") : ""; },
     // per i test: il nome della via dipinta sul tetto della tessera d'area, o ""
-    viaSulTetto: function () { return S && S.carta && S.focusVis === "visible" ? (S.carta.via || "") : ""; }
+    viaSulTetto: function () { return S && S.carta && S.focusVis === "visible" ? (S.carta.via || "") : ""; },
+    // per i test: i tratti di piste e corsie il cui riquadro tocca quello della tessera d'area,
+    // contati prima del ritaglio sul contorno. Non dice quanti se ne vedono (per quello si
+    // contano i pixel verdi della carta), solo che la carta e' stata ridipinta con le piste
+    pisteNelRiquadro: function () { return S && S.carta && S.focusVis === "visible" ? (S.carta.piste || 0) : 0; }
   };
 })();

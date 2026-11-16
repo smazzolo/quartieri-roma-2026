@@ -1,0 +1,277 @@
+{
+ "versione": 1,
+ "soglia_m": 1200,
+ "principale": [
+  {
+   "codice": "QU.XIV.14",
+   "nome": "Selva Candida",
+   "municipio": "XIV",
+   "persone": 10100,
+   "mancano": [
+    "media",
+    "infanzia",
+    "primaria"
+   ],
+   "nota": ""
+  },
+  {
+   "codice": "QU.XIV.11",
+   "nome": "Palmarola",
+   "municipio": "XIV",
+   "persone": 8300,
+   "mancano": [
+    "infanzia",
+    "primaria",
+    "media"
+   ],
+   "nota": ""
+  },
+  {
+   "codice": "QU.X.19",
+   "nome": "Infernetto",
+   "municipio": "X",
+   "persone": 8200,
+   "mancano": [
+    "media",
+    "parchi"
+   ],
+   "nota": ""
+  },
+  {
+   "codice": "QU.XIII.11",
+   "nome": "Montespaccato",
+   "municipio": "XIII",
+   "persone": 6800,
+   "mancano": [
+    "media",
+    "parchi"
+   ],
+   "nota": ""
+  },
+  {
+   "codice": "QU.XV.15",
+   "nome": "Valle Muricana",
+   "municipio": "XV",
+   "persone": 6700,
+   "mancano": [
+    "primaria",
+    "media",
+    "infanzia",
+    "parchi",
+    "nido"
+   ],
+   "nota": "non verificata sul posto"
+  },
+  {
+   "codice": "QU.VI.25",
+   "nome": "Castelverde",
+   "municipio": "VI",
+   "persone": 6300,
+   "mancano": [
+    "parchi",
+    "media",
+    "primaria",
+    "infanzia"
+   ],
+   "nota": ""
+  },
+  {
+   "codice": "QU.XII.12",
+   "nome": "Massimina",
+   "municipio": "XII",
+   "persone": 6100,
+   "mancano": [
+    "media",
+    "primaria",
+    "farmacie"
+   ],
+   "nota": ""
+  },
+  {
+   "codice": "QU.IX.18",
+   "nome": "Castel di Leva",
+   "municipio": "IX",
+   "persone": 5300,
+   "mancano": [
+    "infanzia",
+    "primaria",
+    "media",
+    "nido",
+    "parchi"
+   ],
+   "nota": ""
+  },
+  {
+   "codice": "QU.XIV.15",
+   "nome": "Selva Nera",
+   "municipio": "XIV",
+   "persone": 5000,
+   "mancano": [
+    "media",
+    "infanzia",
+    "primaria",
+    "farmacie"
+   ],
+   "nota": ""
+  },
+  {
+   "codice": "QU.XV.22",
+   "nome": "Cesano",
+   "municipio": "XV",
+   "persone": 5000,
+   "mancano": [
+    "nido",
+    "parchi",
+    "primaria",
+    "media"
+   ],
+   "nota": ""
+  }
+ ],
+ "seconda": [
+  {
+   "codice": "QU.IX.31",
+   "nome": "Spinaceto",
+   "municipio": "IX",
+   "persone": 13300,
+   "mancano": [
+    "nido",
+    "media"
+   ],
+   "nota": "con cautela"
+  },
+  {
+   "codice": "QU.XI.12",
+   "nome": "Colle del Sole",
+   "municipio": "XI",
+   "persone": 6900,
+   "mancano": [
+    "nido",
+    "media"
+   ],
+   "nota": "non verificata sul posto"
+  },
+  {
+   "codice": "QU.IX.04",
+   "nome": "Fonte Meravigliosa",
+   "municipio": "IX",
+   "persone": 6600,
+   "mancano": [
+    "nido"
+   ],
+   "nota": "solo il nido, confermato"
+  },
+  {
+   "codice": "QU.IX.33",
+   "nome": "Vitinia",
+   "municipio": "IX",
+   "persone": 6200,
+   "mancano": [
+    "nido"
+   ],
+   "nota": "solo il nido, confermato"
+  },
+  {
+   "codice": "QU.VI.18",
+   "nome": "Prato Fiorito",
+   "municipio": "VI",
+   "persone": 5500,
+   "mancano": [
+    "media",
+    "infanzia"
+   ],
+   "nota": ""
+  },
+  {
+   "codice": "QU.VI.24",
+   "nome": "Villaggio Prenestino",
+   "municipio": "VI",
+   "persone": 5400,
+   "mancano": [
+    "media",
+    "primaria",
+    "parchi"
+   ],
+   "nota": ""
+  },
+  {
+   "codice": "QU.XII.07",
+   "nome": "Colle Massimo",
+   "municipio": "XII",
+   "persone": 5200,
+   "mancano": [
+    "nido",
+    "farmacie",
+    "media"
+   ],
+   "nota": ""
+  },
+  {
+   "codice": "QU.VI.17",
+   "nome": "Valle Borghesiana",
+   "municipio": "VI",
+   "persone": 4900,
+   "mancano": [
+    "media",
+    "parchi",
+    "infanzia",
+    "primaria",
+    "nido"
+   ],
+   "nota": ""
+  },
+  {
+   "codice": "QU.XV.14",
+   "nome": "Prima Porta",
+   "municipio": "XV",
+   "persone": 4700,
+   "mancano": [
+    "nido",
+    "parchi"
+   ],
+   "nota": ""
+  }
+ ],
+ "solo_media": [
+  {
+   "codice": "QU.X.15",
+   "nome": "Madonnetta",
+   "municipio": "X",
+   "persone": 7400,
+   "mancano": [
+    "media"
+   ],
+   "nota": "con cautela"
+  },
+  {
+   "codice": "QU.VII.27",
+   "nome": "Morena",
+   "municipio": "VII",
+   "persone": 6400,
+   "mancano": [
+    "media"
+   ],
+   "nota": "per la media, non per la primaria"
+  },
+  {
+   "codice": "QU.IX.13",
+   "nome": "Torrino Sud",
+   "municipio": "IX",
+   "persone": 4800,
+   "mancano": [
+    "media"
+   ],
+   "nota": "con cautela: a 18 minuti ne resta meno di un terzo"
+  },
+  {
+   "codice": "QU.X.11",
+   "nome": "Dragona",
+   "municipio": "X",
+   "persone": 4300,
+   "mancano": [
+    "media"
+   ],
+   "nota": "per la media, con cautela"
+  }
+ ]
+}

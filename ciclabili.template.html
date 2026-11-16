@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="Per le piste ciclabili di Roma si trovano tre numeri diversi. Qui spieghiamo come leggerli, da dove vengono i dati della mappa e cosa sono il Biciplan e il GRAB. È un'analisi indipendente di Urbe Hub.">
+<meta name="theme-color" content="#8E001C">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="it_IT">
+<meta property="og:site_name" content="Quartieri di Roma 2026">
+<meta property="og:title" content="Le piste ciclabili di Roma">
+<meta property="og:description" content="Per le piste ciclabili di Roma si trovano tre numeri diversi. Qui spieghiamo come leggerli, da dove vengono i dati della mappa e cosa sono il Biciplan e il GRAB. È un'analisi indipendente di Urbe Hub.">
+<meta property="og:url" content="https://romaquartieri.it/ciclabili">
+<meta property="og:image" content="https://romaquartieri.it/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Quartieri di Roma 2026. © OpenStreetMap contributors">
+<link rel="canonical" href="https://romaquartieri.it/ciclabili">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%238E001C'/%3E%3Cpath d='M32 10 52 22v20L32 54 12 42V22z' fill='none' stroke='%23C9A24A' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M12 22 32 34 52 22M32 34v20' fill='none' stroke='%23C9A24A' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
+<title>Le piste ciclabili di Roma</title>
+<script>
+  /*<<TRACCIA_JS>>*/
+</script>
+<!--<<STATISTICHE_TAG>>-->
+<style>
+/*<<FONTS_CSS>>*/
+</style>
+<style>
+  /* Stessa palette della mappa e della pagina dei 15 minuti: amaranto e oro, neutri tinti. */
+  :root {
+    --amaranto: #8E001C;
+    --amaranto-scuro: #720017;
+    --oro: #C9A24A;
+    --fatta: #1E7A45;
+    --corso: #E07B00;
+    --prevista: #4F6A8F;
+    --ink: oklch(0.24 0.012 25);
+    --ink-soft: oklch(0.34 0.012 28);
+    --muted: oklch(0.46 0.012 30);
+    --line: oklch(0.90 0.006 30);
+    --line-soft: oklch(0.945 0.004 40);
+    --panel: oklch(0.995 0.0015 60);
+    --bg: oklch(0.975 0.004 50);
+    --bg-sink: oklch(0.955 0.005 45);
+    --amaranto-wash: oklch(0.37 0.19 20 / 0.08);
+    --radius: 12px;
+    --font: "Montserrat", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --gutter: 16px;
+  }
+  * { box-sizing: border-box; }
+  :focus-visible { outline: 2px solid var(--amaranto); outline-offset: 2px; border-radius: 4px; }
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+  body {
+    margin: 0; font-family: var(--font); color: var(--ink); background: var(--bg);
+    -webkit-font-smoothing: antialiased; line-height: 1.55; font-size: 16px;
+  }
+  a { color: var(--amaranto); text-underline-offset: 2px; }
+  a:hover { color: var(--amaranto-scuro); }
+  h1, h2, h3 { text-wrap: balance; }
+  p, li { text-wrap: pretty; }
+
+  /* ---------- Barra in alto ---------- */
+  .barra {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 0 var(--gutter); min-height: 52px; background: var(--panel);
+  }
+  .barra .marchio {
+    color: var(--ink); text-decoration: none; font-weight: 800; letter-spacing: -0.015em;
+    font-size: clamp(14px, 4.2vw, 18px); line-height: 1.1; min-height: 44px; display: flex; align-items: center;
+  }
+  .barra .marchio span { color: var(--amaranto); }
+  .barra .torna {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px;
+    border: 1px solid var(--line); border-radius: 999px; text-decoration: none;
+    font-size: 14px; font-weight: 700; color: var(--ink-soft); flex: 0 0 auto;
+  }
+  .barra .torna:hover { border-color: var(--amaranto); color: var(--amaranto); background: var(--amaranto-wash); }
+  .barra .torna svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .riga-amaranto { height: 3px; background: var(--amaranto); }
+
+  .contenitore { max-width: 820px; margin: 0 auto; padding: 0 var(--gutter); }
+
+  /* ---------- Testata ---------- */
+  .testata { padding: 28px 0 8px; }
+  .testata h1 {
+    margin: 0; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1;
+    font-size: clamp(20px, calc((100vw - 32px) / 12.4), 40px);
+  }
+  .chi { margin: 10px 0 0; color: var(--muted); font-size: 15px; font-weight: 500; line-height: 1.45; }
+  .cta {
+    display: flex; align-items: center; justify-content: center; gap: 8px; margin: 20px 0 0; min-height: 52px;
+    padding: 0 20px; border-radius: 999px; background: var(--amaranto); color: #fff; font-weight: 700;
+    font-size: 16px; text-decoration: none; text-align: center;
+  }
+  .cta:hover { background: var(--amaranto-scuro); color: #fff; }
+  .cta svg { width: 18px; height: 18px; flex: 0 0 auto; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  @media (max-width: 359px) { .cta { font-size: 15px; padding: 0 12px; gap: 6px; } .cta svg { width: 16px; height: 16px; } }
+  @media (min-width: 560px) { .cta { display: inline-flex; } }
+  .indice { margin: 22px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 6px; }
+  .indice a {
+    display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--ink-soft); text-decoration: none;
+    font-size: 14px; font-weight: 700;
+  }
+  .indice a:hover { border-color: var(--amaranto); color: var(--amaranto); }
+
+  /* ---------- Sezioni ---------- */
+  .blocco { margin-top: 44px; scroll-margin-top: 12px; }
+  .blocco h2 {
+    margin: 0; font-weight: 800; letter-spacing: -0.015em; line-height: 1.2;
+    font-size: clamp(19px, calc((100vw - 32px) / 15), 26px);
+  }
+  .blocco h3 { margin: 22px 0 0; font-size: 15px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-soft); display: flex; align-items: center; gap: 8px; }
+  .blocco p, .blocco li { font-size: 16px; line-height: 1.6; }
+  .blocco p { margin: 12px 0 0; }
+  .blocco ul { margin: 8px 0 0; padding-left: 20px; }
+  .blocco li + li { margin-top: 8px; }
+  .blocco a { overflow-wrap: anywhere; }
+  .blocco code { font-size: 0.92em; background: var(--bg-sink); padding: 1px 5px; border-radius: 5px; }
+  .nota { color: var(--muted); font-size: 15px !important; }
+  .riquadro { margin: 16px 0 0; padding: 14px 16px; border-radius: var(--radius); background: var(--bg-sink); font-weight: 500; }
+  .chiave { width: 34px; height: 14px; flex: 0 0 auto; }
+
+  /* ---------- Tabelle: a colonne sopra i 640 px, a blocchi sotto ---------- */
+  .tabella { width: 100%; margin: 14px 0 0; border-collapse: collapse; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+  .tabella caption { text-align: left; font-size: 14px; color: var(--muted); padding: 0 0 6px; caption-side: top; }
+  .tabella th, .tabella td { text-align: left; vertical-align: top; padding: 12px 14px; font-size: 15px; line-height: 1.5; }
+  .tabella thead th { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-soft); background: var(--bg-sink); }
+  .tabella tbody tr + tr > * { border-top: 1px solid var(--line-soft); }
+  .tabella .n { font-weight: 800; font-size: 20px; color: var(--amaranto); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tabella th[scope="row"] { font-weight: 700; }
+  @media (max-width: 639px) {
+    .tabella, .tabella tbody, .tabella tr, .tabella th, .tabella td { display: block; width: 100%; }
+    .tabella thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .tabella tbody tr { padding: 12px 14px; }
+    .tabella tbody tr + tr { border-top: 1px solid var(--line-soft); }
+    .tabella tbody tr + tr > * { border-top: 0; }
+    .tabella th, .tabella td { padding: 2px 0; }
+    .tabella td[data-etichetta]::before { content: attr(data-etichetta) ": "; font-weight: 700; color: var(--ink-soft); }
+    .tabella .n { font-size: 22px; }
+  }
+
+  .lotti { list-style: none; margin: 14px 0 0 !important; padding: 0 !important; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+  .lotti > li { padding: 14px 16px; margin: 0 !important; }
+  .lotti > li + li { border-top: 1px solid var(--line-soft); margin-top: 0 !important; }
+  .lotti .l-testa { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; font-weight: 800; font-size: 16px; }
+  .lotti .l-km { color: var(--amaranto); font-variant-numeric: tabular-nums; }
+  .lotti .l-tratta, .lotti .l-stato, .lotti .l-fonti { text-wrap: balance; }
+  .lotti .l-tratta { margin: 2px 0 0; font-weight: 600; font-size: 15px; color: var(--ink-soft); }
+  .lotti .l-stato { margin: 8px 0 0; font-size: 15px; }
+  .lotti .l-fonti { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+
+  .piede { margin-top: 48px; padding: 22px 0 40px; border-top: 3px solid var(--amaranto); font-size: 15px; color: var(--ink-soft); }
+  .piede p { margin: 0; }
+  .piede p + p { margin-top: 6px; }
+  .piede a { display: inline-block; padding: 12px 0; }
+  @media (min-width: 1024px) { :root { --gutter: 32px; } .testata { padding-top: 44px; } }
+</style>
+</head>
+<body>
+<header class="barra">
+  <a class="marchio" href="/">Quartieri di Roma&nbsp;<span>2026</span></a>
+  <a class="torna" href="/#ciclabili"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Mappa</a>
+</header>
+<div class="riga-amaranto"></div>
+
+<main class="contenitore">
+  <section class="testata" aria-labelledby="titolo">
+    <h1 id="titolo">Le piste ciclabili di Roma</h1>
+    <p class="chi">È un progetto sperimentale di Urbe Hub su dati aperti. Le cifre sono indicative e non ufficiali: non è un servizio di Roma Capitale né di Roma Servizi per la Mobilità.</p>
+    <a class="cta" id="apri-mappa" href="/#ciclabili"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 4 3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5zM9 4v13M15 6.5v13"/></svg>Apri la mappa delle ciclabili</a>
+    <ul class="indice" aria-label="Sezioni della pagina">
+      <li><a href="#tre-numeri">Tre numeri</a></li>
+      <li><a href="#strati">Gli strati</a></li>
+      <li><a href="#biciplan">Il Biciplan</a></li>
+      <li><a href="#grab">Il GRAB</a></li>
+      <li><a href="#timeline">La rete negli anni</a></li>
+      <li><a href="#fonti">Fonti</a></li>
+    </ul>
+  </section>
+
+  <section class="blocco" id="tre-numeri" aria-labelledby="h-tre-numeri">
+    <h2 id="h-tre-numeri">Perché tre numeri diversi</h2>
+    <p>Per le piste ciclabili di Roma si trovano tre totali. Nessuno è sbagliato, perché contano cose diverse.</p>
+    <table class="tabella">
+      <caption>Chilometri di piste ciclabili a Roma, per fonte</caption>
+      <thead><tr><th scope="col">Fonte e data</th><th scope="col">Km</th><th scope="col">Cosa conta</th></tr></thead>
+      <tbody>
+        <tr data-numero="osm">
+          <th scope="row">OpenStreetMap, oggi<br><small>estratto di @@ESTRATTO_OSM@@</small></th>
+          <td class="n">@@KM_OSM_OGGI@@ km</td>
+          <td data-etichetta="Cosa conta">Piste e corsie ciclabili disegnate dai volontari sulla mappa aperta: @@KM_OSM_PISTE@@ km di piste separate dalle auto e @@KM_OSM_CORSIE@@ km di corsie sulla strada. Sono quelle che vedi sulla nostra mappa.</td>
+        </tr>
+        <tr data-numero="biciplan">
+          <th scope="row">Biciplan di Roma Servizi per la Mobilità, febbraio 2025<br><small>stato al @@DATA_BICIPLAN@@</small></th>
+          <td class="n">@@KM_BP_ESISTENTI@@ km</td>
+          <td data-etichetta="Cosa conta">Le tratte che il Biciplan segna come esistenti. È un elenco di tratte con il loro stato, non la misura della rete: ogni tratta è misurata sulla sua geometria.</td>
+        </tr>
+        <tr data-numero="istat">
+          <th scope="row">ISTAT, 2024<br><small>al 31 dicembre 2024</small></th>
+          <td class="n">@@KM_ISTAT@@ km</td>
+          <td data-etichetta="Cosa conta">La rete ciclabile che il Comune dichiara a ISTAT, compresi i percorsi dentro i parchi. È la serie più lunga: dal 2008.</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>Il Biciplan non quadra neanche con sé stesso. Il piano dichiara circa 331 km di rete esistente al 31 maggio 2025, mentre i @@KM_BP_ESISTENTI@@ km della tabella sono la nostra somma delle geometrie delle tratte «esistenti» nello strato di Roma Servizi per la Mobilità. Non abbiamo verificato da cosa dipenda la differenza: potrebbero essere tratte di altri enti che il conteggio del piano esclude, o percorsi a doppio senso disegnati come due linee.</p>
+    <p>Sulla mappa le piste percorribili vengono da OpenStreetMap e le altre dal Biciplan. La rete negli anni usa ISTAT e le fonti elencate più sotto.</p>
+  </section>
+
+  <section class="blocco" id="strati" aria-labelledby="h-strati">
+    <h2 id="h-strati">I quattro strati della mappa</h2>
+    <h3><svg class="chiave" viewBox="0 0 34 14" aria-hidden="true"><line x1="2" y1="7" x2="32" y2="7" stroke="#1E7A45" stroke-width="3.4" stroke-linecap="round"/></svg>Percorribili</h3>
+    <p>Sono le piste che si percorrono oggi, da OpenStreetMap. La linea piena è una pista separata dalle auto, il tratteggio una corsia disegnata sulla strada. Se il Biciplan dà una tratta ancora in corso o prevista, ma OpenStreetMap la copre già quasi per intero, la mappa la mostra percorribile. La scheda lo dice e riporta lo stato che la tratta aveva nel Biciplan.</p>
+    <h3><svg class="chiave" viewBox="0 0 34 14" aria-hidden="true"><line x1="2" y1="7" x2="32" y2="7" stroke="#E07B00" stroke-width="3.4" stroke-linecap="round"/></svg>In corso</h3>
+    <p>Sono le tratte con i lavori appaltati, il cantiere aperto o i soldi già stanziati. Alcune esistono già e vengono rifatte, come dice la loro scheda.</p>
+    <h3><svg class="chiave" viewBox="0 0 34 14" aria-hidden="true"><line x1="3" y1="7" x2="32" y2="7" stroke="#4F6A8F" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="0.1 6"/></svg>Previste</h3>
+    <p>Sono le tratte programmate o solo pianificate nel Biciplan, il piano della città per la bici. Il piano non risulta ancora approvato con una delibera, quindi molte di queste linee sono ancora un'intenzione e non un cantiere. Per questo sono a puntini e spente quando si apre la mappa delle ciclabili.</p>
+    <h3><svg class="chiave" viewBox="0 0 34 14" aria-hidden="true"><line x1="2" y1="7" x2="32" y2="7" stroke="#6A3FA0" stroke-width="4.6" stroke-linecap="round"/></svg>GRAB</h3>
+    <p>Il Grande Raccordo Anulare delle Bici è un anello di circa 50 km in sei lotti. Sulla mappa è un alone amaranto sotto le linee: i pezzi già percorribili sono in verde, quelli da costruire in arancio. Lo stato di ogni lotto è nella sezione sul GRAB, più sotto.</p>
+  </section>
+
+  <section class="blocco" id="biciplan" aria-labelledby="h-biciplan">
+    <h2 id="h-biciplan">Il Biciplan</h2>
+    <p>Il Biciplan è il piano della città per la bicicletta, redatto da Roma Servizi per la Mobilità e presentato il 7 luglio 2025. <strong>Non risulta ancora approvato con una delibera</strong>: la pagina di Roma Servizi per la Mobilità aggiornata il 2 ottobre 2026 dice che il piano «si appresta a essere approvato». Non abbiamo trovato una delibera successiva.</p>
+    <table class="tabella">
+      <caption>Gli obiettivi del piano per la rete ciclabile, in km</caption>
+      <thead><tr><th scope="col">Orizzonte</th><th scope="col">Km</th><th scope="col">Note</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Punto di partenza, 31 maggio 2025</th><td class="n">331 km</td><td data-etichetta="Note">Rete esistente secondo il piano</td></tr>
+        <tr data-orizzonte="breve"><th scope="row">Breve periodo, 2025-2027</th><td class="n">516 km</td><td data-etichetta="Note">Circa 185 km in più</td></tr>
+        <tr data-orizzonte="medio"><th scope="row">Cinque anni</th><td class="n">circa 781 km</td><td data-etichetta="Note">Circa 265 km in più rispetto al breve periodo</td></tr>
+        <tr data-orizzonte="lungo"><th scope="row">Dieci anni</th><td class="n">circa 1.575 km</td><td data-etichetta="Note">Circa 794 km in più rispetto ai cinque anni</td></tr>
+      </tbody>
+    </table>
+    <p class="nota">Fonte: sintesi e relazione del Biciplan, presentazione del 7 luglio 2025. Le fonti del piano arrotondano in modo diverso (516 o 517, 781 o 783, 1.574 o 1.575): qui i numeri della sintesi. Sono obiettivi, non chilometri costruiti.</p>
+    <h3>Cosa c'è nel dato della mappa</h3>
+    <p>Lo stato di ogni tratta viene dal Biciplan di Roma Servizi per la Mobilità, fermo al @@DATA_BICIPLAN@@. Sommando le geometrie, sono @@KM_BP_ESISTENTI@@ km esistenti, @@KM_BP_CORSO@@ km in corso (appaltati, in cantiere o finanziati, compresi quelli da rifare) e @@KM_BP_PREVISTE@@ km previsti.</p>
+    <p>Da allora qualcosa è cambiato: una tratta appaltata a febbraio 2025 può essere stata completata dopo. Per questo la mappa mostra percorribili le tratte che OpenStreetMap copre già per più dell'80% (entro circa 15 metri): sono @@N_PROMOSSE@@ tratte, @@KM_PROMOSSE@@ km. La scheda riporta sempre lo stato che aveva il Biciplan. Le tratte già segnate come esistenti non cambiano mai.</p>
+    <p class="nota">Il campo dei municipi del Biciplan è un raggruppamento, non l'elenco dei municipi attraversati: sulla mappa i municipi di ogni tratta sono ricalcolati dalla geometria. Le tratte senza nome nel dato originale si chiamano «Tratta senza nome».</p>
+  </section>
+
+  <section class="blocco" id="grab" aria-labelledby="h-grab">
+    <h2 id="h-grab">Il GRAB, lotto per lotto</h2>
+    <p>Il Grande Raccordo Anulare delle Bici è un anello ciclopedonale dentro Roma che collega il centro storico, l'Appia Antica, il quadrante est, la valle dell'Aniene, Villa Ada, il Flaminio e il Tevere. L'idea è del 2015, di un'associazione di ciclisti urbani. La lunghezza cambia da una fonte all'altra, da 44 a 54 km. Sulla mappa è di circa 50 km (@@KM_GRAB@@ km sommando i sei lotti di Roma Servizi per la Mobilità).</p>
+    <p>È finanziato dal Ministero delle Infrastrutture e dei Trasporti (circa 14,9 milioni di euro, decreto 517 del 2018), poi inserito nel PNRR. La scheda di Roma Capitale indicava la fine dei lavori nel secondo trimestre 2026. Le ultime notizie che abbiamo trovato, di agosto e settembre 2026, parlano di cantieri ancora aperti in diversi lotti.</p>
+    <p class="nota">Stato dei lotti a @@GRAB_AGGIORNATO@@, scritto a mano dalle fonti indicate sotto. Non viene dal dato del Biciplan.</p>
+    <ol class="lotti" id="lotti-grab">
+<!--<<CICL_LOTTI>>-->
+    </ol>
+    <p class="nota">Fonti generali: <a href="https://romamobilita.it/piani-e-progetti/grab-la-ciclovia-romana/" target="_blank" rel="noopener">pagina del progetto di Roma Servizi per la Mobilità</a> (aggiornata il 17/03/2026), <a href="https://www.comune.roma.it/web/it/attivita-progetto.page?contentId=PRG1174345" target="_blank" rel="noopener">scheda di Roma Capitale</a>, <a href="https://mit.gov.it/node/9743" target="_blank" rel="noopener">scheda del decreto 517/2018 del Ministero</a> e <a href="https://reforms-investments.ec.europa.eu/projects/grab-grande-raccordo-anulare-delle-bici-great-ring-road-bicycles_en" target="_blank" rel="noopener">scheda della Commissione europea</a>.</p>
+  </section>
+
+  <section class="blocco" id="timeline" aria-labelledby="h-timeline">
+    <h2 id="h-timeline">La rete negli anni</h2>
+    <p>Nella mappa il cursore degli anni mostra come cambia la rete. Il primo passo raccoglie tutto fino al 2016, poi c'è un passo per ogni anno dal 2018 al 2025 e infine Oggi. Il 2017 non c'è: nello strato di Roma Servizi per la Mobilità non ci sono piste datate in quell'anno.</p>
+    <ul>
+      <li><strong>Fino al 2022.</strong> Le piste vengono dallo strato «Piste ciclabili» di Roma Servizi per la Mobilità, gennaio 2023 (licenza CC BY 4.0), che ha l'anno di ogni tratta. Le piste senza data stanno nel primo blocco, fino al 2016</li>
+      <li><strong>Dal 2023 al 2025.</strong> Le piste vengono da OpenStreetMap, alla fotografia del 1° gennaio dell'anno dopo: i km di fine anno, la stessa convenzione di ISTAT, che conta al 31 dicembre. Sulla mappa si legge «km di piste separate in OpenStreetMap», mai «costruiti»</li>
+      <li><strong>Oggi.</strong> La rete di OpenStreetMap, estratto di @@ESTRATTO_OSM@@</li>
+    </ul>
+    <p>Il grafico ha le barre ISTAT dal 2008 al 2024. Gli anni dal 2008 al 2016 compaiono uno per uno solo nel grafico. Fino al 2022 la riga sotto il cursore riporta il numero della barra ISTAT dello stesso anno. Dal 2023 riporta i km di piste separate in OpenStreetMap e la barra ISTAT non è evidenziata.</p>
+    <table class="tabella" id="tabella-osm">
+      <caption>Piste in OpenStreetMap e rete per ISTAT, stessi anni</caption>
+      <thead><tr><th scope="col">Fine anno</th><th scope="col">Piste in OpenStreetMap</th><th scope="col">Rete per ISTAT</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">2023</th><td class="n" data-etichetta="Piste in OpenStreetMap">@@KM_OSM_2023@@ km</td><td data-etichetta="Rete per ISTAT">@@KM_ISTAT_2023@@ km</td></tr>
+        <tr><th scope="row">2024</th><td class="n" data-etichetta="Piste in OpenStreetMap">@@KM_OSM_2024@@ km</td><td data-etichetta="Rete per ISTAT">@@KM_ISTAT@@ km</td></tr>
+        <tr><th scope="row">2025</th><td class="n" data-etichetta="Piste in OpenStreetMap">@@KM_OSM_2025@@ km</td><td data-etichetta="Rete per ISTAT">dato non ancora pubblicato</td></tr>
+      </tbody>
+    </table>
+    <p class="nota">Piste separate in OpenStreetMap al 1° gennaio dell'anno dopo; ISTAT, Dati ambientali nelle città, al 31 dicembre. Oggi, in OpenStreetMap, ci sono @@KM_OSM_PISTE@@ km di piste e @@KM_OSM_CORSIE@@ km di corsie: @@KM_OSM_OGGI@@ km in tutto (somma dei valori con un decimale).</p>
+    <h3>Cosa misurano i km di OpenStreetMap</h3>
+    <p>In OpenStreetMap un chilometro compare quando qualcuno lo disegna. La crescita somma quindi due cose: le piste nuove e le piste vecchie che un volontario mappa solo adesso. Succede anche il contrario: i cali di certi anni sono correzioni dei volontari, non piste smantellate. Per questo la mappa dice «di piste separate in OpenStreetMap» e non usa mai quei numeri come ritmo di&nbsp;costruzione.</p>
+    <h3>Perché nel 2023 OpenStreetMap ha meno km di ISTAT</h3>
+    <p>A fine 2023 le piste separate in OpenStreetMap sono @@KM_OSM_2023@@ km e la rete per ISTAT @@KM_ISTAT_2023@@ km. I due numeri non si contraddicono. ISTAT riporta ciò che il Comune dichiara, con le corsie sulla strada, i tratti promiscui e i percorsi nei parchi, mentre i passi della mappa contano solo le piste separate che qualcuno ha già disegnato.</p>
+<!--<<CICL_INAUGURAZIONI>>-->
+  </section>
+
+  <section class="blocco" id="fonti" aria-labelledby="h-fonti">
+    <h2 id="h-fonti">Fonti e licenze</h2>
+    <ul>
+      <li>Piste percorribili e rete di oggi: OpenStreetMap, estratto di @@ESTRATTO_OSM@@. <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>, licenza <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">Open Database License (ODbL) 1.0</a></li>
+      <li>Stato delle tratte (in corso, previste, GRAB) e nomi: Biciplan di Roma Servizi per la Mobilità, stato a febbraio 2025 (dato del @@DATA_BICIPLAN@@). La licenza non è dichiarata: lo usiamo con l'attribuzione a Roma Servizi per la Mobilità</li>
+      <li>Rete fino al 2022: Roma Servizi per la Mobilità, strato «Piste ciclabili», gennaio 2023, licenza <a href="https://creativecommons.org/licenses/by/4.0/deed.it" target="_blank" rel="noopener">CC BY 4.0</a>. Dato modificato: lo abbiamo semplificato per la mappa</li>
+      <li>Serie dei km 2008-2024: ISTAT, Dati ambientali nelle città (Ambiente urbano), licenza <a href="https://creativecommons.org/licenses/by/4.0/deed.it" target="_blank" rel="noopener">CC BY 4.0</a>. Numeri senza modifiche<!--<<CICL_ISTAT_STIME>>--></li>
+      <li>Obiettivi del Biciplan: sintesi e relazione del piano, presentazione del 7 luglio 2025</li>
+      <li>GRAB: le fonti di ogni lotto sono nella sezione dedicata</li>
+      <li>Mappa di base: © contributori di OpenStreetMap, ODbL</li>
+    </ul>
+  </section>
+
+  <footer class="piede">
+    <p>Contiamo le visite in forma anonima, senza cookie e senza salvare l'indirizzo IP.</p>
+    <p>Codice e dati: <a href="https://github.com/urbe-hub/quartieri-roma-2026" target="_blank" rel="noopener">repository</a> · <a href="https://github.com/urbe-hub/quartieri-roma-2026/blob/main/THIRD_PARTY.md" target="_blank" rel="noopener">Licenze</a></p>
+    <p><a href="https://github.com/urbe-hub/quartieri-roma-2026/issues" target="_blank" rel="noopener">Segnala un errore</a></p>
+  </footer>
+</main>
+</body>
+</html>

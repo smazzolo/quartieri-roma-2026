@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Due cifre per municipio nella scheda d'area: la spesa stanziata per abitante (PEG 2026) e i
+Due cifre per municipio nel suo riquadro: la spesa stanziata per abitante (PEG 2026) e i
 progetti PNRR e Giubileo 2025 sul territorio del municipio. Scrive data/municipi-in-cifre.json,
 che il build inlina nel bundle (la mappa non scarica niente da altri siti).
 
@@ -81,7 +81,7 @@ def main(argv=None):
     letto_peg, letto_progetti = peg["verificato"], progetti["verificato"]
     out = {
         "titolo": "Il municipio in cifre: spesa stanziata per abitante e progetti PNRR e Giubileo 2025",
-        "nota": "Cifre del municipio, non dell'area: la scheda d'area mostra quelle del municipio in cui l'area si trova. "
+        "nota": "Cifre del municipio, non dell'area: il riquadro del municipio le mostra quando lo si sceglie. "
                 "Ricavate con prepara_municipi_in_cifre.py dagli snapshot del sito dei conti dei municipi. "
                 "fonte_breve e' la forma corta della fonte, per la riga in fondo alla scheda.",
         "indicatori": {

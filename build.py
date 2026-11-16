@@ -26,11 +26,21 @@ Consuma SOLO input dentro questa cartella:
                                              git: prepara_rete_pedonale.py; senza, la mappa
                                              esce senza "A piedi in 15 minuti", e con
                                              --produzione la build fallisce)
-  - data/copertura/copertura.json           (minuti a piedi ai servizi essenziali per
-                                             esagono abitato, prima vista della 2D:
-                                             prepara_copertura_15_minuti.py; copiato
-                                             accanto al bundle; senza, niente strato)
-  - data/municipi-in-cifre.json             (due cifre per municipio nella scheda d'area:
+  - data/copertura/copertura.json           (metri a piedi ai servizi essenziali per
+                                             esagono abitato, formato v2, validato campo per
+                                             campo: prepara_copertura_15_minuti.py; copiato
+                                             sempre accanto al bundle per la pagina dei 15
+                                             minuti; nella mappa lo strato resta spento con
+                                             COPERTURA_NEL_RILASCIO; con --produzione la
+                                             build fallisce se manca)
+  - data/servizi/parchi-bordo.json          (parchi e ville col perimetro, per i 15 minuti
+                                             misurati dal bordo: prepara_parchi_bordo.py;
+                                             copiato con i servizi, entra nel loro hash)
+  - data/antenne/                           (antenne.json e civici.json da prepara_antenne.py, con
+                                             antenne.template.html: pagina dist/antenne/, beta;
+                                             senza i dati o con ANTENNE_NEL_RILASCIO spento
+                                             la build esce senza)
+  - data/municipi-in-cifre.json             (due cifre per municipio nel suo riquadro:
                                              spesa per abitante e progetti PNRR e Giubileo
                                              2025, da prepara_municipi_in_cifre.py; inlinato)
   - icone/*.svg                             (icone dei servizi, tessere da app con
@@ -41,6 +51,15 @@ Consuma SOLO input dentro questa cartella:
   - vendor/fonts/                           (Montserrat, licenza OFL accanto)
   - brand/urbe-hub-donor.png                (logo Urbe Hub)
   - brand/og.png                            (anteprima social, facoltativa)
+  - quindici-minuti.template.html           (la pagina "La Roma dei 15 minuti", servita su
+                                             /15-minuti: stessi font, Leaflet e statistiche
+                                             della mappa; legge copertura.json da sola)
+  - data/copertura/classifica.json          (le aree della pagina dei 15 minuti, da
+                                             prepara_classifica_15_minuti.py: scritte nella
+                                             pagina, riga per riga, validate campo per campo)
+  - brand/og-15-minuti.png                  (anteprima social della pagina, facoltativa)
+  - traccia.js                              (MAPPA_TRACCIA, la porta delle statistiche:
+                                             inlinata nella testata di tutte e due le pagine)
 
 Scrive anche dist/vercel.json: dati a parte (strade, servizi, rete) con cache lunga
 e immutabile, richiesti dalla mappa con ?v=<hash corto del contenuto> (VERSIONI);
@@ -59,6 +78,7 @@ Variabile d'ambiente MAPPA_DIST: cartella di uscita diversa da dist/.
 
 import base64
 import contextlib
+import datetime
 import hashlib
 import io
 import json
@@ -106,13 +126,15 @@ RETE_OUT = DIST_DIR / "rete"
 RETE_BICI_SRC = SCRIPT_DIR / "data" / "rete-bici"
 RETE_BICI_OUT = DIST_DIR / "rete-bici"
 CICLABILI_SRC = SCRIPT_DIR / "data" / "ciclabili" / "ciclabili.json"
-CICLABILI_OUT = DIST_DIR / "ciclabili"
-# Prima vista della 2D: dove i servizi essenziali non si raggiungono a piedi in 15 minuti
-# (prepara_copertura_15_minuti.py). Senza il file la mappa esce senza quello strato.
+BICIPLAN_SRC = SCRIPT_DIR / "data" / "ciclabili" / "biciplan.json"
+# Dati delle piste in dist/piste/ (cache lunga); dist/ciclabili/ e' la pagina della lente.
+PISTE_OUT = DIST_DIR / "piste"
+# Lente 15 minuti della 2D: dove i servizi essenziali non si raggiungono a piedi in 15 minuti
+# (prepara_copertura_15_minuti.py). Il file si copia sempre in dist/ (lo legge la pagina dei 15 minuti).
 COPERTURA_SRC = SCRIPT_DIR / "data" / "copertura" / "copertura.json"
 COPERTURA_OUT = DIST_DIR / "copertura"
-# Spenta in questo rilascio: il codice resta, la build esce come senza il file. Torna con True.
-COPERTURA_NEL_RILASCIO = False
+# Spenta in questo rilascio: la mappa non carica lo strato (versione a None). Torna con True.
+COPERTURA_NEL_RILASCIO = True
 # I 15 minuti leggono lo stesso data/servizi/servizi.json del focus:
 # dist/servizi-15-minuti.json non esiste piu' (si toglie se e' rimasto li').
 QUINDICI_VECCHIO_OUT = DIST_DIR / "servizi-15-minuti.json"
@@ -153,11 +175,55 @@ MARKER_VERSIONI = "/*<<VERSIONI>>*/"
 MARKER_INTRO_SVG = "<<INTRO_SVG>>"
 MARKER_MUNICIPI_CIFRE = "/*<<MUNICIPI_CIFRE>>*/"
 
-# Il municipio in cifre nella scheda d'area: due cifre del municipio (non dell'area) e il link
+# Il municipio in cifre nel riquadro del municipio: due cifre del municipio e il link
 # alla sua pagina sul sito dei conti dei municipi. Nome e indirizzo del sito stanno solo qui.
 # La mappa non scarica niente da quel sito: le cifre sono inlinate, resta solo il link.
 SITO_CONTI = {"nome": "Roma in chiaro", "url": "https://romainchiaro.it"}
 MUNICIPI_CIFRE_PATH = SCRIPT_DIR / "data" / "municipi-in-cifre.json"
+MARKER_TRACCIA_JS = "/*<<TRACCIA_JS>>*/"
+TRACCIA_JS_PATH = SCRIPT_DIR / "traccia.js"
+
+# Pagina "La Roma dei 15 minuti": dist/15-minuti/index.html, servita su /15-minuti (rewrite in
+# vercel.json). Legge /copertura/copertura.json da se' (percorso assoluto: /15-minuti e
+# /15-minuti/ chiedono lo stesso file) e scrive la classifica gia' nel suo HTML.
+QUINDICI_TEMPLATE_PATH = SCRIPT_DIR / "quindici-minuti.template.html"
+QUINDICI_OUT = DIST_DIR / "15-minuti" / "index.html"
+# Pagina /ciclabili: dist/ciclabili/index.html (rewrite in vercel.json). Statica: i numeri si leggono a
+# build da data/ciclabili/biciplan.json e si scrivono nell'HTML; l'elenco delle inaugurazioni esce solo
+# se inaugurazioni.json ha "approvato": true (lo decide chi cura il progetto, la build non lo tocca).
+CICLABILI_PAGINA_TEMPLATE_PATH = SCRIPT_DIR / "ciclabili.template.html"
+CICLABILI_PAGINA_OUT = DIST_DIR / "ciclabili" / "index.html"
+INAUGURAZIONI_SRC = SCRIPT_DIR / "data" / "ciclabili" / "inaugurazioni.json"
+MARKER_CICL_LOTTI = "<!--<<CICL_LOTTI>>-->"
+MARKER_CICL_INAUGURAZIONI = "<!--<<CICL_INAUGURAZIONI>>-->"
+MARKER_CICL_ISTAT_STIME = "<!--<<CICL_ISTAT_STIME>>-->"
+# Fonti di ogni lotto del GRAB (lo stato viene da biciplan.json["grab"], scritto a mano da grab.md).
+_RSM_GRAB = ("Roma Servizi per la Mobilità, pagina del progetto, 17/03/2026",
+             "https://romamobilita.it/piani-e-progetti/grab-la-ciclovia-romana/")
+_ASTRAL = ("Astral, determinazioni 2025-2026", "https://www.astralspa.it/delibere-2026-dal-1-gennaio-al-31-maggio/")
+GRAB_FONTI = {
+    1: [("Roma Capitale, notizia del 16/04/2025",
+         "https://www.comune.roma.it/web/it/notizia/inaugurato-primo-lotto-lavori-grab.page"), _RSM_GRAB,
+        ("Astral, determinazioni dell'08/06 e del 03/08/2026", "https://www.astralspa.it/delibere-2026-dal-1-gennaio-al-31-maggio/")],
+    2: [_RSM_GRAB, ("Astral, determina n. 806 del 07/11/2025", None)],
+    3: [("Un articolo del 07/09/2026 di 7colli, che riporta cinque avvisi di proroga dei lavori pubblicati il 27-28/08/2026 sull'Albo Pretorio di Roma Capitale (gli avvisi non sono stati letti)", None)],
+    4: [_RSM_GRAB, ("Astral, determinazione del 13/07/2026", "https://www.astralspa.it/delibere-2026-dal-1-gennaio-al-31-maggio/")],
+    5: [_RSM_GRAB, ("Astral, determinazione del 13/07/2026", "https://www.astralspa.it/delibere-2026-dal-1-gennaio-al-31-maggio/")],
+    6: [_RSM_GRAB],
+}
+CLASSIFICA_SRC = SCRIPT_DIR / "data" / "copertura" / "classifica.json"
+OG_15_SRC = SCRIPT_DIR / "brand" / "og-15-minuti.png"
+OG_15_OUT = DIST_DIR / "og-15-minuti.png"
+MARKER_CLASSIFICA = {
+    "principale": "<!--<<CLASSIFICA_PRINCIPALE>>-->",
+    "seconda": "<!--<<CLASSIFICA_SECONDA>>-->",
+    "solo_media": "<!--<<CLASSIFICA_SOLO_MEDIA>>-->",
+}
+# Chiavi delle categorie del file -> come le legge chi visita, nella riga della classifica.
+CLASSIFICA_NOMI = {"nido": "nido", "infanzia": "infanzia", "primaria": "primaria", "media": "media",
+                   "farmacie": "farmacia", "parchi": "parco"}
+_RE_CODICE_AREA = re.compile(r"^[A-Z]{2}\.[IVX]+\.\d{2}$")
+_RE_MUNICIPIO = re.compile(r"^[IVX]+$")
 
 # ---------- Statistiche anonime (Umami, sul nostro server) ----------
 # Si accendono solo con l'ID del sito: senza, nel bundle non entra nessuno script di
@@ -526,8 +592,11 @@ def tag_statistiche():
 
 
 def applica_statistiche(html):
-    # Tag in testa (o niente) e blocco del link nel pannello "Cos'e'" (o niente).
+    # Tag in testa (o niente) e blocco del link nel pannello "Cos'e'" (o niente). La pagina dei
+    # 15 minuti non ha il pannello: senza i due marker del link cambia solo il tag.
     html = html.replace(MARKER_STATISTICHE_TAG, tag_statistiche())
+    if MARKER_STATISTICHE_LINK not in html and MARKER_STATISTICHE_LINK_FINE not in html:
+        return html
     i, j = html.index(MARKER_STATISTICHE_LINK), html.index(MARKER_STATISTICHE_LINK_FINE)
     link = statistiche_link()
     blocco = html[i + len(MARKER_STATISTICHE_LINK):j].replace(MARKER_STATISTICHE_URL, html_escape(link, quote=True)) if link else ""
@@ -557,6 +626,7 @@ def config_vercel(produzione=False):
     # possono restare in cache per un anno; index.html si rivalida sempre. Il noindex sta
     # anche qui come header (per i JSON che non hanno il meta), tranne in produzione.
     immutabile = [{"key": "Cache-Control", "value": "public, max-age=31536000, immutable"}]
+    rivalida = [{"key": "Cache-Control", "value": "public, max-age=0, must-revalidate"}]
     generale = [
         {"key": "X-Content-Type-Options", "value": "nosniff"},
         {"key": "Referrer-Policy", "value": "strict-origin-when-cross-origin"},
@@ -564,15 +634,23 @@ def config_vercel(produzione=False):
     ]
     if not produzione:
         generale.insert(0, {"key": "X-Robots-Tag", "value": "noindex, nofollow"})
+    # La pagina dei 15 minuti sta in dist/15-minuti/index.html: il rewrite la serve anche su
+    # /15-minuti senza la barra finale, e si rivalida sempre come la mappa.
     return {
+        "rewrites": [{"source": "/15-minuti", "destination": "/15-minuti/index.html"},
+                     {"source": "/ciclabili", "destination": "/ciclabili/index.html"}],
         "headers": [
             {"source": "/(.*)", "headers": generale},
-            {"source": "/", "headers": [{"key": "Cache-Control", "value": "public, max-age=0, must-revalidate"}]},
-            {"source": "/index.html", "headers": [{"key": "Cache-Control", "value": "public, max-age=0, must-revalidate"}]},
+            {"source": "/", "headers": rivalida},
+            {"source": "/index.html", "headers": rivalida},
+            {"source": "/15-minuti", "headers": rivalida},
+            {"source": "/15-minuti/index.html", "headers": rivalida},
+            {"source": "/ciclabili", "headers": rivalida},
+            {"source": "/ciclabili/index.html", "headers": rivalida},
             {"source": "/strade/(.*)", "headers": immutabile},
             {"source": "/rete/(.*)", "headers": immutabile},
             {"source": "/rete-bici/(.*)", "headers": immutabile},
-            {"source": "/ciclabili/(.*)", "headers": immutabile},
+            {"source": "/piste/(.*)", "headers": immutabile},
             {"source": "/copertura/(.*)", "headers": immutabile},
             {"source": "/servizi/(.*)", "headers": immutabile},
             {"source": "/3d/(.*)", "headers": immutabile},
@@ -814,7 +892,43 @@ def copia_servizi():
     if check_zero_footprint(out_servizi, strade=True, servizi=True) != 0:
         raise SystemExit("Errore: il gate ha trovato footprint in " + str(out_servizi) + ". Build FALLITA.")
     print("Servizi: " + str(len(punti)) + " punti in " + str(len(categorie)) + " categorie, gate OK.")
-    return hash_corto([out_servizi])
+    out_parchi = copia_parchi_bordo()
+    return hash_corto([out_servizi, out_parchi])
+
+
+def copia_parchi_bordo():
+    # Parchi e ville col perimetro, per misurare i 15 minuti dal bordo (prepara_parchi_bordo.py):
+    # {fonte, licenza, scaricato, passo_m, p: [[nome, lat0, lon0, delta...]]}, riscritto campo per
+    # campo. Per il gate e' un file di servizi (nomi di parchi omonimi di piazze, vedi servizi.json).
+    path = SERVIZI_SRC / "parchi-bordo.json"
+    if not path.exists():
+        raise SystemExit("Errore: input mancante " + str(path) + " (python3 prepara_parchi_bordo.py).")
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(d, dict) or not all(k in d for k in ("fonte", "licenza", "scaricato", "passo_m", "p")):
+            raise ValueError("campi mancanti")
+        if not all(isinstance(d[k], str) and d[k] for k in ("fonte", "licenza", "scaricato")):
+            raise ValueError("fonte, licenza e data devono essere testo")
+        if not _intero(d["passo_m"]) or d["passo_m"] < 1:
+            raise ValueError("passo_m")
+        if not isinstance(d["p"], list) or not d["p"]:
+            raise ValueError("p")
+        parchi = []
+        for r in d["p"]:
+            if (not isinstance(r, list) or len(r) < 5 or not isinstance(r[0], str) or not r[0]
+                    or not all(_intero(x) for x in r[1:]) or len(r) % 2 == 0):
+                raise ValueError("parco non valido: " + str(r)[:80])
+            parchi.append(list(r))
+        out = {"fonte": d["fonte"], "licenza": d["licenza"], "scaricato": d["scaricato"],
+               "passo_m": d["passo_m"], "p": parchi}
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise SystemExit("Errore: " + str(path) + " non valido (" + str(exc) + ").")
+    f = SERVIZI_OUT / "parchi-bordo.json"
+    f.write_text(dump_json_sicuro(out), encoding="utf-8")
+    if check_zero_footprint(f, strade=True, servizi=True) != 0:
+        raise SystemExit("Errore: il gate ha trovato footprint in " + str(f) + ". Build FALLITA.")
+    print("Parchi dal bordo: " + str(len(parchi)) + " parchi, gate OK.")
+    return f
 
 
 def copia_rete(produzione=False):
@@ -881,8 +995,9 @@ def copia_rete_bici(produzione=False, senza_bici=False):
 
 def copia_ciclabili():
     # Piste e corsie ciclabili, riscritte campo per campo (tipo 0/1 e interi): solo geometria.
-    if CICLABILI_OUT.exists():
-        shutil.rmtree(CICLABILI_OUT)
+    f = PISTE_OUT / "ciclabili.json"
+    if f.exists():
+        f.unlink()
     if not CICLABILI_SRC.exists():
         print("ATTENZIONE: manca " + str(CICLABILI_SRC) + ": la mappa esce senza piste ciclabili.")
         return None
@@ -893,8 +1008,7 @@ def copia_ciclabili():
             raise ValueError("tratti non validi")
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         raise SystemExit("Errore: " + str(CICLABILI_SRC) + " non valido (" + str(exc) + ").")
-    CICLABILI_OUT.mkdir(parents=True)
-    f = CICLABILI_OUT / "ciclabili.json"
+    PISTE_OUT.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps({"l": linee}, separators=(",", ":")), encoding="utf-8")
     if check_zero_footprint(f) != 0:
         raise SystemExit("Errore: il gate ha trovato footprint in " + str(f) + ". Build FALLITA.")
@@ -902,39 +1016,191 @@ def copia_ciclabili():
     return hash_corto([f])
 
 
-def copia_copertura():
-    # Esagoni abitati coi minuti a piedi per categoria essenziale, riscritti campo per
-    # campo (solo numeri): nient'altro arriva in dist/. Senza il file la build non si
-    # ferma, la 2D apre come prima (versione a None).
+def _ok_int(x):
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def _ok_flat(flat):
+    return isinstance(flat, list) and len(flat) >= 4 and len(flat) % 2 == 0 and all(_ok_int(x) for x in flat)
+
+
+def _ok_str(x):
+    return isinstance(x, str)
+
+
+def _ok_num(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _biciplan_pulito(d):
+    # Riscrive campo per campo e valida forma e tipi; ValueError se qualcosa non torna.
+    def chiedi(cond, cosa):
+        if not cond:
+            raise ValueError(cosa)
+
+    chiedi(isinstance(d, dict), "radice")
+    chiedi(_ok_str(d["fonte"]) and _ok_str(d["data_biciplan"]), "fonte")
+    stati = d["stati"]
+    chiedi(isinstance(stati, list) and len(stati) == 8 and all(_ok_str(x) for x in stati), "stati")
+    tratte = []
+    for t in d["t"]:
+        chiedi(all(_ok_int(t[k]) for k in ("i", "s", "g", "p", "k", "l", "v")), "tratta")
+        chiedi(_ok_str(t["n"]) and 0 <= t["s"] <= 7 and 0 <= t["g"] <= 2 and t["p"] in (0, 1)
+               and 0 <= t["l"] <= 6 and t["v"] in (0, 1) and t["k"] >= 0, "valori tratta")
+        chiedi(isinstance(t["m"], list) and all(_ok_int(x) for x in t["m"]), "municipi")
+        chiedi(isinstance(t["c"], list) and all(_ok_flat(f) for f in t["c"]), "geometria tratta")
+        tratte.append({"i": t["i"], "n": t["n"], "s": t["s"], "g": t["g"], "p": t["p"], "k": t["k"],
+                       "m": list(t["m"]), "l": t["l"], "v": t["v"], "c": [list(f) for f in t["c"]]})
+    anni = []
+    for a in d["a"]:
+        chiedi(_ok_int(a["y"]) and _ok_int(a["k"]) and _ok_str(a["n"]) and _ok_str(a["da"])
+               and _ok_str(a["a"]), "anno")
+        chiedi(isinstance(a["c"], list) and all(_ok_flat(f) for f in a["c"]), "geometria anno")
+        voce = {"y": a["y"], "n": a["n"], "da": a["da"], "a": a["a"], "k": a["k"], "c": [list(f) for f in a["c"]]}
+        if "osm" in a:   # timeline 2023-2025 da OpenStreetMap: km presenti a fine anno in centesimi
+            chiedi(a["osm"] == 1 and _ok_int(a["osm"]) and _ok_int(a.get("km_osm")) and a["km_osm"] >= 0, "anno osm")
+            voce["osm"], voce["km_osm"] = 1, a["km_osm"]
+        anni.append(voce)
+    serie = {}
+    for chiave in ("istat", "stima"):
+        voci = d[chiave]
+        chiedi(isinstance(voci, list) and all(isinstance(v, list) and len(v) == 2 and _ok_int(v[0])
+                                              and _ok_num(v[1]) for v in voci), chiave)
+        serie[chiave] = [[v[0], v[1]] for v in voci]
+    osm = d["osm_km"]
+    chiedi(isinstance(osm, dict) and _ok_int(osm["pista"]) and _ok_int(osm["corsia"]), "osm_km")
+    grab = d["grab"]
+    chiedi(isinstance(grab, dict) and _ok_str(grab["aggiornato"]) and isinstance(grab["lotti"], list), "grab")
+    lotti = []
+    for lo in grab["lotti"]:
+        chiedi(_ok_int(lo["n"]) and _ok_str(lo["tratta"]) and _ok_num(lo["km"]) and _ok_str(lo["stato"]), "lotto")
+        lotti.append({"n": lo["n"], "tratta": lo["tratta"], "km": lo["km"], "stato": lo["stato"]})
+    return {"fonte": d["fonte"], "data_biciplan": d["data_biciplan"], "stati": list(stati), "t": tratte,
+            "a": anni, "istat": serie["istat"], "stima": serie["stima"],
+            "osm_km": {"pista": osm["pista"], "corsia": osm["corsia"]},
+            "grab": {"aggiornato": grab["aggiornato"], "lotti": lotti}}
+
+
+def copia_biciplan():
+    # Biciplan di Roma (prepara_biciplan.py): riscritto campo per campo, gate in modalita' strade
+    # (contiene nomi di vie, omonimi ammessi in zero_footprint_termini.json). Ritorna l'hash.
+    f = PISTE_OUT / "biciplan.json"
+    if f.exists():
+        f.unlink()
+    if not BICIPLAN_SRC.exists():
+        print("ATTENZIONE: manca " + str(BICIPLAN_SRC) + ": la lente Ciclabili esce senza Biciplan.")
+        return None
+    try:
+        pulito = _biciplan_pulito(json.loads(BICIPLAN_SRC.read_text(encoding="utf-8")))
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise SystemExit("Errore: " + str(BICIPLAN_SRC) + " non valido (" + str(exc) + ").")
+    PISTE_OUT.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(pulito, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+    if check_zero_footprint(f, strade=True) != 0:
+        raise SystemExit("Errore: il gate ha trovato footprint in " + str(f) + ". Build FALLITA.")
+    print("Biciplan: " + str(len(pulito["t"])) + " tratte, gate OK.")
+    return hash_corto([f])
+
+
+def _intero(x):
+    # Un intero vero: niente bool, niente float anche se tondo (nel JSON "120.0" non e' un conteggio).
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def copertura_valida(d):
+    # Formato v2 (prepara_copertura_15_minuti.py), controllato campo per campo; restituisce
+    # solo i campi pubblicabili, nient'altro arriva in dist/. ValueError con il motivo.
+    def numero(x):
+        return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+    if not isinstance(d, dict):
+        raise ValueError("non e' un oggetto")
+    for campo in ("versione", "esagono", "categorie", "conta", "unita", "vel", "soglia_m", "oltre_m",
+                  "abitanti_min", "estratto_osm", "licenza", "attribuzione", "riepilogo", "celle"):
+        if campo not in d:
+            raise ValueError("manca " + campo)
+    if d["versione"] != 2 or not _intero(d["versione"]):
+        raise ValueError("versione " + str(d["versione"]) + " al posto di 2")
+    e = d["esagono"]
+    if not isinstance(e, dict) or not all(k in e and numero(e[k]) for k in ("lato", "lat0", "lon0", "kx", "ky")):
+        raise ValueError("esagono")
+    esagono = {k: float(e[k]) for k in ("lato", "lat0", "lon0", "kx", "ky")}
+    categorie = d["categorie"]
+    if not isinstance(categorie, list) or not categorie or not all(isinstance(c, str) and c for c in categorie):
+        raise ValueError("categorie")
+    conta = d["conta"]
+    if not isinstance(conta, list) or not conta or not all(c in categorie for c in conta):
+        raise ValueError("conta fuori dalle categorie")
+    if d["unita"] != "metri":
+        raise ValueError("unita")
+    if not _intero(d["vel"]) or d["vel"] < 1:
+        raise ValueError("vel")
+    if d["soglia_m"] != 1200 or not _intero(d["soglia_m"]):
+        raise ValueError("soglia_m " + str(d["soglia_m"]) + " al posto di 1200")
+    oltre = d["oltre_m"]
+    if not _intero(oltre) or oltre <= d["soglia_m"]:
+        raise ValueError("oltre_m")
+    if not _intero(d["abitanti_min"]) or d["abitanti_min"] < 1:
+        raise ValueError("abitanti_min")
+    if not isinstance(d["estratto_osm"], str) or not re.match(r"^\d{4}-\d{2}-\d{2}$", d["estratto_osm"]):
+        raise ValueError("estratto_osm")
+    if d["licenza"] != "ODbL-1.0":
+        raise ValueError("licenza " + str(d["licenza"]) + " al posto di ODbL-1.0")
+    if not isinstance(d["attribuzione"], str) or "OpenStreetMap" not in d["attribuzione"]:
+        raise ValueError("attribuzione senza OpenStreetMap")
+    r = d["riepilogo"]
+    if (not isinstance(r, dict)
+            or not all(k in r and numero(r[k]) for k in ("abitanti", "toccati", "quota", "toccati_lento",
+                                                         "quota_lento", "media_unica"))
+            or not isinstance(r.get("per_categoria"), dict)
+            or set(r["per_categoria"]) != set(categorie)
+            or not all(numero(v) for v in r["per_categoria"].values())):
+        raise ValueError("riepilogo")
+    riepilogo = {k: r[k] for k in ("abitanti", "toccati", "quota", "toccati_lento", "quota_lento", "media_unica")}
+    riepilogo["per_categoria"] = {c: r["per_categoria"][c] for c in categorie}
+    celle = d["celle"]
+    passo = 5 + len(categorie)
+    if not isinstance(celle, list) or not celle or len(celle) % passo:
+        raise ValueError("celle non coerenti con le categorie")
+    if not all(_intero(x) for x in celle):
+        raise ValueError("celle non intere")
+    for i in range(0, len(celle), passo):
+        if celle[i + 2] < 1:
+            raise ValueError("abitanti a 0 nella cella " + str(i // passo))
+        if any(m < 1 or m > oltre for m in celle[i + 5:i + passo]):
+            raise ValueError("metri fuori da 1.." + str(oltre) + " nella cella " + str(i // passo))
+    return {"versione": 2, "esagono": esagono, "categorie": list(categorie), "conta": list(conta),
+            "unita": "metri", "vel": d["vel"], "soglia_m": d["soglia_m"], "oltre_m": oltre,
+            "abitanti_min": d["abitanti_min"], "estratto_osm": d["estratto_osm"], "licenza": d["licenza"],
+            "attribuzione": d["attribuzione"], "riepilogo": riepilogo, "celle": list(celle)}
+
+
+def copia_copertura(produzione=False):
+    # Esagoni abitati coi metri a piedi per categoria essenziale, riscritti campo per
+    # campo (solo numeri, licenza e attribuzione): nient'altro arriva in dist/. Si copia
+    # sempre, anche con la copertura spenta nella mappa (COPERTURA_NEL_RILASCIO): la usa la
+    # pagina dei 15 minuti. Ritorna l'hash corto del file, o None se il file non c'e'
+    # (in anteprima la build avanti, in produzione e' un errore).
     if COPERTURA_OUT.exists():
         shutil.rmtree(COPERTURA_OUT)
-    if not COPERTURA_NEL_RILASCIO:
-        print("Copertura dei 15 minuti spenta (COPERTURA_NEL_RILASCIO): la 2D esce senza esagoni.")
-        return None
     if not COPERTURA_SRC.exists():
-        print("ATTENZIONE: manca " + str(COPERTURA_SRC) + ": la 2D esce senza lo strato dei 15 minuti "
+        if produzione:
+            raise SystemExit("Errore: manca " + str(COPERTURA_SRC) + ": la build di produzione non esce "
+                             "senza la copertura dei 15 minuti (python3 prepara_copertura_15_minuti.py).")
+        print("ATTENZIONE: manca " + str(COPERTURA_SRC) + ": la pagina dei 15 minuti esce senza dati "
               "(python3 prepara_copertura_15_minuti.py).")
         return None
     try:
-        d = json.loads(COPERTURA_SRC.read_text(encoding="utf-8"))
-        e = d["esagono"]
-        esagono = {k: float(e[k]) for k in ("lato", "lat0", "lon0", "kx", "ky")}
-        categorie = [str(c) for c in d["categorie"]]
-        passo = 3 + len(categorie)
-        celle = [int(x) for x in d["celle"]]
-        if not categorie or len(celle) % passo or any(m < 1 or m > int(d["oltre"]) for i in range(0, len(celle), passo)
-                                                       for m in celle[i + 3:i + passo]):
-            raise ValueError("celle non coerenti con le categorie")
-        out = {"esagono": esagono, "categorie": categorie, "soglia": int(d["soglia"]), "oltre": int(d["oltre"]),
-               "abitanti_min": int(d["abitanti_min"]), "celle": celle}
-    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        out = copertura_valida(json.loads(COPERTURA_SRC.read_text(encoding="utf-8")))
+    except (ValueError, json.JSONDecodeError) as exc:
         raise SystemExit("Errore: " + str(COPERTURA_SRC) + " non valido (" + str(exc) + ").")
     COPERTURA_OUT.mkdir(parents=True)
     f = COPERTURA_OUT / "copertura.json"
     f.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
     if check_zero_footprint(f) != 0:
         raise SystemExit("Errore: il gate ha trovato footprint in " + str(f) + ". Build FALLITA.")
-    print("Copertura dei 15 minuti: " + str(len(celle) // passo) + " esagoni, gate OK.")
+    print("Copertura dei 15 minuti: " + str(len(out["celle"]) // (5 + len(out["categorie"]))) + " esagoni, gate OK"
+          + ("" if COPERTURA_NEL_RILASCIO else " (nella mappa lo strato resta spento, la usa la pagina)") + ".")
     return hash_corto([f])
 
 
@@ -1091,11 +1357,244 @@ def copia_vista_3d():
     return hash_corto(file_3d)
 
 
+def _riga_classifica(r, sezione):
+    # Una riga della classifica, validata campo per campo: nome, municipio, persone toccate,
+    # cosa manca e la nota degli audit. Tocco: l'area sulla mappa (/#<codice>, come "Condividi").
+    if (not isinstance(r, dict) or not isinstance(r.get("codice"), str) or not _RE_CODICE_AREA.match(r["codice"])
+            or not isinstance(r.get("nome"), str) or not r["nome"].strip()
+            or not isinstance(r.get("municipio"), str) or not _RE_MUNICIPIO.match(r["municipio"])
+            or not _intero(r.get("persone")) or r["persone"] < 1
+            or not isinstance(r.get("mancano"), list) or not r["mancano"]
+            or not all(k in CLASSIFICA_NOMI for k in r["mancano"])
+            or not isinstance(r.get("nota", ""), str)):
+        raise ValueError("riga non valida: " + str(r)[:100])
+    # Spazi non separabili attorno al punto: un nome lungo va a capo dentro il nome, mai "· / XIII".
+    persone = "{:,}".format(r["persone"]).replace(",", ".")
+    nota = r.get("nota", "").strip()
+    return ('<li><a class="cl-riga" href="/#' + r["codice"] + '" data-sezione="' + sezione + '">'
+            '<span class="cl-nome">' + html_escape(r["nome"]) + " ·\u00a0" + r["municipio"] + "</span>"
+            '<span class="cl-n">' + persone + "</span>"
+            '<span class="cl-manca">' + html_escape(", ".join(CLASSIFICA_NOMI[k] for k in r["mancano"])) + "</span>"
+            + ('<span class="cl-nota">' + html_escape(nota) + "</span>" if nota else "")
+            + '<svg class="cl-freccia" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+            '<path d="M9 5l7 7-7 7"/></svg></a></li>')
+
+
+def righe_classifica():
+    # Le tre liste della pagina, gia' in HTML: {sezione: "<li>..."}. SystemExit col motivo.
+    try:
+        d = json.loads(leggi_input_obbligatorio(CLASSIFICA_SRC))
+        if not isinstance(d, dict) or d.get("soglia_m") != 1200:
+            raise ValueError("soglia_m")
+        out = {}
+        for sezione in MARKER_CLASSIFICA:
+            righe = d.get(sezione)
+            if not isinstance(righe, list) or not righe:
+                raise ValueError("sezione " + sezione + " vuota o assente")
+            out[sezione] = "".join(_riga_classifica(r, sezione) for r in righe)
+        return out
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise SystemExit("Errore: " + str(CLASSIFICA_SRC) + " non valido (" + str(exc) + ").")
+
+
+def costruisci_pagina_15_minuti(produzione=False, versione_copertura=None):
+    # La pagina "La Roma dei 15 minuti" (dist/15-minuti/index.html): stessi font, Leaflet e
+    # statistiche della mappa, la classifica scritta nell'HTML e la versione del file della
+    # copertura (None = file assente: la pagina dice che i dati non si sono caricati). Passa dal
+    # gate come la mappa; se il gate trova qualcosa la pagina si toglie e la build fallisce.
+    template = leggi_input_obbligatorio(QUINDICI_TEMPLATE_PATH)
+    marker = [MARKER_FONTS_CSS, MARKER_LEAFLET_CSS, MARKER_LEAFLET_JS, MARKER_TRACCIA_JS, MARKER_VERSIONI,
+              MARKER_STATISTICHE_TAG] + list(MARKER_CLASSIFICA.values())
+    for m in marker:
+        n = template.count(m)
+        if n != 1:
+            raise SystemExit("Errore: marker " + m + " atteso esattamente 1 volta, trovato " + str(n)
+                             + " nel template della pagina dei 15 minuti.")
+    righe = righe_classifica()
+    output = senza_noindex(template) if produzione else template
+    output = applica_statistiche(output)
+    output = output.replace(MARKER_FONTS_CSS, costruisci_fonts_css())
+    output = output.replace(MARKER_LEAFLET_CSS, leggi_input_obbligatorio(LEAFLET_CSS_PATH))
+    output = output.replace(MARKER_LEAFLET_JS, escava_chiusura_script(leggi_input_obbligatorio(LEAFLET_JS_PATH)))
+    output = output.replace(MARKER_TRACCIA_JS, escava_chiusura_script(leggi_input_obbligatorio(TRACCIA_JS_PATH)))
+    output = output.replace(MARKER_VERSIONI, dump_json_sicuro({"copertura": versione_copertura}))
+    for sezione, m in MARKER_CLASSIFICA.items():
+        output = output.replace(m, righe[sezione])
+    QUINDICI_OUT.parent.mkdir(parents=True, exist_ok=True)
+    QUINDICI_OUT.write_text(output, encoding="utf-8")
+    if check_zero_footprint(QUINDICI_OUT) != 0:
+        QUINDICI_OUT.unlink()
+        raise SystemExit("Errore: il gate zero-footprint ha trovato footprint nella pagina dei 15 minuti ("
+                         + str(QUINDICI_OUT) + "). Pagina tolta, build FALLITA.")
+    if OG_15_SRC.exists():
+        shutil.copyfile(OG_15_SRC, OG_15_OUT)
+    elif OG_15_OUT.exists():
+        OG_15_OUT.unlink()
+    print("Pagina dei 15 minuti: scritta " + str(QUINDICI_OUT) + " (" + str(len(output)) + " caratteri), gate OK"
+          + ("" if versione_copertura else ", SENZA dati della copertura") + ".")
+
+
+def _it(x, dec=0):
+    # Numero all'italiana: punto per le migliaia, virgola per i decimali (1.115, 328,1).
+    return ("{:,.%df}" % dec).format(x).replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _km(x):
+    # Come la lente: al massimo un decimale, ",0" tolto (328,1; 231,2; 354,1; 1.115).
+    return ("{:,.1f}".format(round(x, 1))).replace(",", "X").replace(".", ",").replace("X", ".").removesuffix(",0")
+
+
+# Data dell'estratto OpenStreetMap delle piste (ciclabili.json non porta una data): un posto solo.
+ESTRATTO_OSM = "inizio novembre 2026"
+
+
+def numeri_pagina_ciclabili(d):
+    # I numeri della pagina /ciclabili, letti dal file gia' validato: marcatore -> testo.
+    km = lambda tratte: sum(t["k"] for t in tratte) / 100
+    istat = dict((int(a), k) for a, k in d["istat"])
+    osm_anni = dict((a["y"], a["km_osm"]) for a in d["a"] if a.get("osm"))
+    for anno in (2023, 2024, 2025):
+        if anno not in osm_anni:
+            raise SystemExit("Errore: biciplan.json senza i km OpenStreetMap del " + str(anno) + ".")
+    data = datetime.date.fromisoformat(d["data_biciplan"])
+    mesi = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre",
+            "ottobre", "novembre", "dicembre"]
+    promosse = [t for t in d["t"] if t["p"]]
+    return {
+        "KM_OSM_OGGI": _km(round(d["osm_km"]["pista"] / 100, 1) + round(d["osm_km"]["corsia"] / 100, 1)),
+        "KM_OSM_PISTE": _km(d["osm_km"]["pista"] / 100),
+        "KM_OSM_CORSIE": _km(d["osm_km"]["corsia"] / 100),
+        "KM_BP_ESISTENTI": _km(km([t for t in d["t"] if t["s"] == 0])),
+        "KM_BP_CORSO": _km(km([t for t in d["t"] if 1 <= t["s"] <= 5])),
+        "KM_BP_PREVISTE": _km(km([t for t in d["t"] if t["s"] >= 6])),
+        "N_PROMOSSE": _it(len(promosse)),
+        "KM_PROMOSSE": _km(km(promosse)),
+        "KM_ISTAT": _km(istat[2024]),
+        "KM_ISTAT_2023": _km(istat[2023]),
+        "KM_OSM_2023": _km(osm_anni[2023] / 100),
+        "KM_OSM_2024": _km(osm_anni[2024] / 100),
+        "KM_OSM_2025": _km(osm_anni[2025] / 100),
+                "ESTRATTO_OSM": ESTRATTO_OSM,
+        "DATA_BICIPLAN": str(data.day) + " " + mesi[data.month - 1] + " " + str(data.year),
+        "KM_GRAB": _it(sum(l["km"] for l in d["grab"]["lotti"]), 1),
+        "GRAB_AGGIORNATO": mesi[int(d["grab"]["aggiornato"][5:7]) - 1] + " " + d["grab"]["aggiornato"][:4],
+    }
+
+
+def _lotti_html(d):
+    righe = []
+    for l in d["grab"]["lotti"]:
+        fonti = []
+        for nome, url in GRAB_FONTI.get(l["n"], []):
+            fonti.append('<a href="' + html_escape(url, quote=True) + '" target="_blank" rel="noopener">'
+                         + html_escape(nome) + "</a>" if url else html_escape(nome))
+        righe.append(
+            '      <li data-lotto="' + str(l["n"]) + '"><p class="l-testa"><span>Lotto ' + str(l["n"])
+            + '</span><span class="l-km">' + _it(l["km"], 1) + " km</span></p>"
+            '<p class="l-tratta">' + html_escape(l["tratta"]) + "</p>"
+            '<p class="l-stato">' + html_escape(l["stato"]) + "</p>"
+            '<p class="l-fonti">Fonti: ' + "; ".join(fonti) + "</p></li>")
+    return "\n".join(righe)
+
+
+def _inaugurazioni_html(d):
+    # L'elenco delle inaugurazioni usate per la stima: solo se chi cura il progetto l'ha approvato nel file
+    # (letto direttamente, "approvato" non si tocca). L'elenco e le barre di stima di biciplan.json
+    # vanno insieme: approvato con stima vuota, o non approvato con stima piena, ferma la build.
+    approvato = False
+    voci = []
+    if INAUGURAZIONI_SRC.exists():
+        try:
+            f = json.loads(INAUGURAZIONI_SRC.read_text(encoding="utf-8"))
+            approvato = f.get("approvato") is True
+            if approvato:
+                for v in f["voci"]:
+                    anno, mese, giorno = v["data"].split("-")
+                    url = v["fonte_url"]
+                    if not (isinstance(url, str) and re.match(r"^https?://\S+$", url)):
+                        raise ValueError("fonte_url non http(s)")
+                    voci.append("      <li><strong>" + html_escape(str(v["nome"])) + "</strong>, " + giorno + "/" + mese + "/"
+                                + anno + ": " + _it(float(v["km"]), 1) + ' km. <a href="' + html_escape(url, quote=True)
+                                + '" target="_blank" rel="noopener">Fonte</a></li>')
+        except (KeyError, TypeError, ValueError, AttributeError, json.JSONDecodeError) as exc:
+            raise SystemExit("Errore: " + str(INAUGURAZIONI_SRC) + " non valido (" + repr(exc) + ").")
+    if approvato != bool(d["stima"]):
+        raise SystemExit("Errore: " + str(INAUGURAZIONI_SRC) + " e la stima di " + str(BICIPLAN_SRC)
+                         + " non coincidono (approvato " + str(approvato).lower() + ", stima "
+                         + ("piena" if d["stima"] else "vuota") + "): rigenera biciplan.json con prepara_biciplan.py.")
+    if not approvato:
+        return ""
+    if not voci:
+        raise SystemExit("Errore: " + str(INAUGURAZIONI_SRC) + " approvato ma senza voci.")
+    return ('    <h3>Le inaugurazioni usate per la stima</h3>\n'
+            "    <p>Le barre di stima del grafico per " + _anni_stima(d) + " sono i km ISTAT del 2024 più quelli di queste "
+            "inaugurazioni verificate, ciascuna con data e fonte.</p>\n    <ul>\n" + "\n".join(voci) + "\n    </ul>")
+
+
+def _anni_stima(d):
+    """Gli anni delle barre di stima, dal file: "il 2025", "il 2025 e il 2026", "il 2025, il 2026 e il 2027"."""
+    anni = ["il %d" % int(r[0]) for r in d["stima"]]
+    return anni[0] if len(anni) == 1 else ", ".join(anni[:-1]) + " e " + anni[-1]
+
+
+def costruisci_pagina_ciclabili(produzione=False, versione_biciplan=None):
+    # La pagina /ciclabili (dist/ciclabili/index.html): metodo, fonti, numeri, GRAB e timeline. I numeri
+    # si leggono da data/ciclabili/biciplan.json a build. Senza Biciplan (versione None) la pagina non
+    # esce e una vecchia si toglie. Passa dal gate come le altre; se il gate trova qualcosa, si toglie.
+    # In dist/ciclabili/ resta solo la pagina (i dati delle piste stanno in dist/piste/).
+    cartella = CICLABILI_PAGINA_OUT.parent
+    if cartella.is_dir():
+        for resto in cartella.iterdir():
+            if resto.is_file():
+                resto.unlink()
+    if versione_biciplan is None or not BICIPLAN_SRC.exists():
+        print("ATTENZIONE: senza biciplan.json la pagina /ciclabili non esce.")
+        return
+    template = leggi_input_obbligatorio(CICLABILI_PAGINA_TEMPLATE_PATH)
+    for m in (MARKER_FONTS_CSS, MARKER_TRACCIA_JS, MARKER_STATISTICHE_TAG, MARKER_CICL_LOTTI,
+              MARKER_CICL_INAUGURAZIONI, MARKER_CICL_ISTAT_STIME):
+        n = template.count(m)
+        if n != 1:
+            raise SystemExit("Errore: marker " + m + " atteso esattamente 1 volta, trovato " + str(n)
+                             + " nel template della pagina delle ciclabili.")
+    try:
+        d = _biciplan_pulito(json.loads(BICIPLAN_SRC.read_text(encoding="utf-8")))
+        numeri = numeri_pagina_ciclabili(d)
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise SystemExit("Errore: " + str(BICIPLAN_SRC) + " non valido (" + str(exc) + ").")
+    output = senza_noindex(template) if produzione else template
+    output = applica_statistiche(output)
+    output = output.replace(MARKER_FONTS_CSS, costruisci_fonts_css())
+    output = output.replace(MARKER_TRACCIA_JS, escava_chiusura_script(leggi_input_obbligatorio(TRACCIA_JS_PATH)))
+    output = output.replace(MARKER_CICL_LOTTI, _lotti_html(d))
+    output = output.replace(MARKER_CICL_INAUGURAZIONI, _inaugurazioni_html(d))
+    # la nota sulle stime nostre compare solo quando le barre di stima ci sono (stessa condizione dell'elenco)
+    output = output.replace(MARKER_CICL_ISTAT_STIME, "; le barre di stima per " + _anni_stima(d) + " sono un nostro calcolo" if d["stima"] else "")
+    for nome, valore in numeri.items():
+        output = output.replace("@@" + nome + "@@", html_escape(valore))
+    if "@@" in output:
+        raise SystemExit("Errore: segnaposto non sostituiti nella pagina delle ciclabili: "
+                         + ", ".join(sorted(set(re.findall(r"@@[A-Z0-9_]+@@", output)))))
+    CICLABILI_PAGINA_OUT.parent.mkdir(parents=True, exist_ok=True)
+    CICLABILI_PAGINA_OUT.write_text(output, encoding="utf-8")
+    if check_zero_footprint(CICLABILI_PAGINA_OUT) != 0:
+        CICLABILI_PAGINA_OUT.unlink()
+        raise SystemExit("Errore: il gate zero-footprint ha trovato footprint nella pagina delle ciclabili ("
+                         + str(CICLABILI_PAGINA_OUT) + "). Pagina tolta, build FALLITA.")
+    print("Pagina delle ciclabili: scritta " + str(CICLABILI_PAGINA_OUT) + " (" + str(len(output)) + " caratteri), gate OK.")
+
+
 def main(argv=None):
     argomenti = sys.argv[1:] if argv is None else argv
     produzione = "--produzione" in argomenti
     senza_bici = "--senza-bici" in argomenti
     print("Mappa Quartieri di Roma 2026: avvio build" + (" di produzione." if produzione else "."))
+
+    # Le due pagine di un build precedente (magari in un'altra modalita') non devono restare
+    # in dist/ se questo build si ferma prima di riscriverle.
+    for vecchia in (OUTPUT_PATH, QUINDICI_OUT, CICLABILI_PAGINA_OUT):
+        if vecchia.exists():
+            vecchia.unlink()
 
     template = leggi_input_obbligatorio(TEMPLATE_PATH)
     leaflet_css = leggi_input_obbligatorio(LEAFLET_CSS_PATH)
@@ -1137,16 +1636,22 @@ def main(argv=None):
         "rete": copia_rete(produzione),
         "bici": copia_rete_bici(produzione, senza_bici),
         "ciclabili": copia_ciclabili(),
-        "copertura": copia_copertura(),
+        "biciplan": copia_biciplan(),
+        "copertura": None,
         "3d": copia_vista_3d(),
     }
+    # La copertura si copia sempre (la pagina dei 15 minuti la legge); nella mappa il suo hash
+    # entra solo con COPERTURA_NEL_RILASCIO, altrimenti la 2D non carica lo strato.
+    versione_copertura = copia_copertura(produzione)
+    if COPERTURA_NEL_RILASCIO:
+        versioni["copertura"] = versione_copertura
     copia_antenne(produzione, municipi_geojson, icone_servizi, urbe_logo, versioni["servizi"])
     scrivi_vercel_json(produzione)
     copia_licenze_e_og()
 
     for marker in (MARKER_FONTS_CSS, MARKER_LEAFLET_CSS, MARKER_LEAFLET_JS, MARKER_QUARTIERI,
                    MARKER_MUNICIPI, MARKER_MUNICIPI_CIFRE, MARKER_URBE_LOGO, MARKER_ICONE_SERVIZI, MARKER_VERSIONI,
-                   MARKER_VISTA3D_CSS, MARKER_VISTA3D_JS, MARKER_INTRO_SVG, MARKER_STATISTICHE_TAG,
+                   MARKER_VISTA3D_CSS, MARKER_VISTA3D_JS, MARKER_INTRO_SVG, MARKER_STATISTICHE_TAG, MARKER_TRACCIA_JS,
                    MARKER_STATISTICHE_LINK, MARKER_STATISTICHE_LINK_FINE, MARKER_STATISTICHE_URL):
         occorrenze = template.count(marker)
         if occorrenze != 1:
@@ -1159,6 +1664,7 @@ def main(argv=None):
     output = applica_statistiche(output)
     print("Statistiche: " + ("accese (" + STATISTICHE_HOST + ", solo su " + STATISTICHE_DOMINI + ")" if statistiche_id() else "spente (manca l'ID del sito)")
           + ", link pubblico " + ("nel pannello." if statistiche_link() else "assente."))
+    output = output.replace(MARKER_TRACCIA_JS, escava_chiusura_script(leggi_input_obbligatorio(TRACCIA_JS_PATH)))
     output = output.replace(MARKER_FONTS_CSS, costruisci_fonts_css())
     output = output.replace(MARKER_LEAFLET_CSS, leaflet_css)
     output = output.replace(MARKER_LEAFLET_JS, escava_chiusura_script(leaflet_js))
@@ -1183,6 +1689,8 @@ def main(argv=None):
             "(" + str(OUTPUT_PATH) + "). Build FALLITA, output NON pubblicabile."
         )
     print("Gate zero-footprint: OK, nessun footprint nel bundle.")
+    costruisci_pagina_15_minuti(produzione, versione_copertura)
+    costruisci_pagina_ciclabili(produzione, versioni["biciplan"])
     print("Build completata.")
 
 

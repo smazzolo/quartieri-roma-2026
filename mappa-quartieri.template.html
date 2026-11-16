@@ -57,51 +57,7 @@
     // l'h1 della testata aspetta il titolo che gli vola incontro.
     if (attiva) document.documentElement.className += " intro-on intro-nasc" + " intro-hh" + (breve ? " intro-breve" : "");
   })();
-  // Statistiche anonime (Umami sul nostro server). Il tag #rq-statistiche, subito sotto, c'e'
-  // solo se il build le accende (build.py, STATISTICHE_WEBSITE_ID) e manda dati solo dal
-  // dominio di produzione. MAPPA_TRACCIA(nome, dati) e' l'unica porta, per 2D, 3D e intro:
-  // mai un'eccezione, mai un'attesa. Finche' lo script (async) non e' arrivato gli eventi
-  // aspettano in coda, al piu' 20; all'arrivo parte la sola pagina vista, poi la coda. La
-  // pagina vista e' una per caricamento (auto-track spento: la mappa riscrive l'hash a ogni
-  // scelta) e l'URL inviato e' solo il percorso: mai l'hash (#via=, #15=) ne' la query.
-  // Global Privacy Control acceso: niente, come Do Not Track (che lo script di Umami legge da
-  // se', ma Safari non lo espone piu').
-  (function () {
-    var gpc = false;
-    try { gpc = navigator.globalPrivacyControl === true; } catch (e) {}
-    var coda = [], stato = gpc ? "spento" : "attesa";   // attesa | pronto | spento
-    function nostro(ev) { return !!(ev && ev.target && ev.target.id === "rq-statistiche"); }
-    function invia(nome, dati) {
-      try {
-        var u = window.umami;
-        if (!u || typeof u.track !== "function") return;
-        u.track(function (base) {
-          var p = {}, k;
-          for (k in base) if (Object.prototype.hasOwnProperty.call(base, k)) p[k] = base[k];
-          p.url = location.pathname;
-          if (nome) { p.name = nome; if (dati) p.data = dati; }
-          return p;
-        });
-      } catch (e) {}
-    }
-    window.MAPPA_TRACCIA = function (nome, dati) {
-      try {
-        if (stato === "pronto") invia(nome, dati);
-        else if (stato === "attesa" && coda.length < 20) coda.push([nome, dati]);
-      } catch (e) {}
-    };
-    // load ed error non risalgono, ma passano dal document in cattura
-    document.addEventListener("load", function (ev) {
-      if (!nostro(ev) || stato !== "attesa") return;
-      stato = "pronto";
-      invia();
-      coda.splice(0).forEach(function (e) { invia(e[0], e[1]); });
-    }, true);
-    document.addEventListener("error", function (ev) { if (nostro(ev)) { stato = "spento"; coda = []; } }, true);
-    document.addEventListener("DOMContentLoaded", function () {
-      if (!document.getElementById("rq-statistiche")) { stato = "spento"; coda = []; }
-    });
-  })();
+  /*<<TRACCIA_JS>>*/
 </script>
 <!--<<STATISTICHE_TAG>>-->
 <style>
@@ -341,6 +297,13 @@
   .ciclabili-chiave span { display: inline-flex; align-items: center; gap: 5px; }
   #legend .leg-types .ciclabili-chiave { margin: -1px 0 0 20px; }
   .ciclabili-chiave[hidden] { display: none; }
+  #legend .leg-types .lt-vai { display: block; margin: 2px 0 8px 20px; padding: 6px 0; min-height: 32px; background: none; border: 0; font: inherit; font-size: 12px; font-weight: 700; color: var(--amaranto, #8E001C); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; text-align: left; }
+  #legend .leg-types .lt-vai[hidden] { display: none; }
+  #legend .leg-types .lt-vai:focus-visible { outline: 2px solid var(--amaranto, #8E001C); outline-offset: 2px; border-radius: 3px; }
+  .bp-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+  /* In 3D, senza un'area aperta: le piste stanno solo sul tetto della tessera d'area */
+  .ciclabili-avviso { margin: 0 0 0 20px; font-size: 11px; font-weight: 600; color: #1E7A45; line-height: 1.35; }
+  .ciclabili-avviso[hidden] { display: none; }
 
   /* ---------- Area info card (floating) ---------- */
   #info-panel {
@@ -389,7 +352,7 @@
   #info-panel .via .vq button.on { background: var(--amaranto); border-color: var(--amaranto); color: #fff; }
   /* Su telefono, con una via aperta, la scheda cede spazio alla mappa: via la quota. */
   @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
-    #info-panel.con-via .share, #info-panel.con-via #info-cifre { display: none; }
+    #info-panel.con-via .share { display: none; }
     /* Le aree della via su una riga sola che scorre in orizzontale: la scheda resta bassa. */
     #info-panel .via .vq {
       flex-wrap: nowrap; overflow-x: auto; max-height: none; overscroll-behavior: contain;
@@ -450,19 +413,22 @@
   /* numero e nome restano insieme: si va a capo solo fra una voce e l'altra */
   #info-servizi .is-voce { white-space: nowrap; }
 
-  /* "Il Municipio X in cifre": cifre del municipio, non dell'area (lo dice il titoletto), con il
-     link alla pagina del municipio sul sito dei conti e la fonte, piccola come "Confini indicativi". */
-  #info-cifre { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
-  #info-cifre[hidden] { display: none; }
-  #info-cifre .ic-tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--amaranto); }
-  #info-cifre .ic-riga { margin: 5px 0 0; font-size: 12px; color: var(--ink-soft); line-height: 1.45; }
-  #info-cifre .ic-riga b { color: var(--amaranto); font-weight: 800; }
-  #info-cifre .ic-link {
+  /* "Il Municipio X in cifre" nel riquadro del municipio: riepilogo della barra laterale (2D,
+     desktop), cartiglio della 3D (desktop) e cartiglio in basso (telefono). Cifre del municipio,
+     con il link alla sua pagina sul sito dei conti e la fonte, piccola come "Confini indicativi". */
+  .cifre-mun { margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line-soft); }
+  .cifre-mun[hidden] { display: none; }
+  /* in 3D le cifre stanno nel cartiglio della 3D: nel riepilogo della barra laterale sarebbero doppie */
+  body.vista-3d-on #muni-rollup .cifre-mun { display: none; }
+  .cifre-mun .ic-tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--amaranto); }
+  .cifre-mun .ic-riga { margin: 5px 0 0; font-size: 12px; font-weight: 500; color: var(--ink-soft); line-height: 1.45; }
+  .cifre-mun .ic-riga b { color: var(--amaranto); font-weight: 800; }
+  .cifre-mun .ic-link {
     display: inline-block; margin-top: 7px; font-size: 12px; font-weight: 700; color: var(--amaranto);
     text-decoration: none; transition: color 0.16s var(--ease);
   }
-  #info-cifre .ic-link:hover { color: var(--amaranto-scuro); text-decoration: underline; }
-  #info-cifre .ic-fonte { margin: 6px 0 0; font-size: 11px; color: var(--muted); line-height: 1.35; }
+  .cifre-mun .ic-link:hover { color: var(--amaranto-scuro); text-decoration: underline; }
+  .cifre-mun .ic-fonte { margin: 6px 0 0; font-size: 11px; font-weight: 400; color: var(--muted); line-height: 1.35; }
 
   /* Marker dei servizi: tessere da app con
      l'illustrazione centrata, ancorate alla base: la
@@ -646,6 +612,9 @@
   #attribution a { color: inherit; pointer-events: auto; }
   #attribution button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; pointer-events: auto; }
   #attribution button:hover { text-decoration: underline; }
+  #att-ciclabili { display: none; }
+  body.lente-ciclabili #att-ciclabili { display: inline; }
+  body.lente-ciclabili #att-quartieri { display: none; }
   @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { #attribution button { text-decoration: underline; text-underline-offset: 2px; padding: 6px 0; margin: -6px 0; } }
   /* Sotto i 340 px la riga non ci sta: va su due righe bilanciate invece di tagliare
      "© OpenStreetMap", che la licenza vuole sempre visibile, e il cartiglio sale. */
@@ -680,6 +649,7 @@
     box-shadow: var(--shadow); text-align: center; opacity: 0; pointer-events: none; transition: opacity 0.2s var(--ease);
   }
   #toast.visible { opacity: 1; }
+  #toast { top: 58px; }   /* sotto il selettore di lenti */
   @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { #toast { top: 116px; } }
 
   .municipio-line { fill: none; stroke: var(--amaranto); stroke-width: 1.4; stroke-opacity: 0.55; }
@@ -1103,8 +1073,11 @@
     /* Riga a tutta larghezza in fondo alla mappa, sempre leggibile; "e altre fonti" si
        legge nel pannello "Cos'e'". */
     #attribution { left: 0; right: 0; bottom: 0; transform: none; border-radius: 0; text-align: center;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 10px; padding: 3px 8px; }
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 10px; padding: 3px 8px;
+      transition: bottom 0.24s var(--ease); }   /* sale con la scheda (aggiornaCornice) */
     #attribution .att-altre { display: none; }
+    /* Nella lente Ciclabili la riga ha le tre fonti per intero: va a capo, non si taglia. */
+    html body.lente-ciclabili #attribution { white-space: normal; text-overflow: clip; text-wrap: balance; line-height: 1.35; }
     #info-panel.visible ~ #q15-toggle { display: none; }
     body.q15-on #info-panel { display: none; }
     body.q15-on #q15-toggle { display: none; }
@@ -1119,10 +1092,12 @@
     #q15-close { top: 6px; right: 6px; min-width: 44px; min-height: 44px; font-size: 22px; }
   }
 
-  /* ---------- Prima vista: dove i servizi essenziali non sono a 15 minuti a piedi ----------
+  /* ---------- Lente 15 minuti: dove i servizi essenziali non sono a 15 minuti a piedi ----------
      Esagoni abitati da data/copertura/ (prepara_copertura_15_minuti.py) sotto il velo
      del municipio; legenda in basso a sinistra, che su telefono passa nel foglio Livelli. */
   body.cop-on .leaflet-overlay-pane path.leaflet-interactive { fill-opacity: 0.06; stroke-opacity: 0.35; }
+  /* Area aperta con gli esagoni: il suo bordo resta pieno, gli esagoni si leggono dentro. */
+  body.cop-on .leaflet-overlay-pane path.leaflet-interactive.cop-scelta { fill-opacity: 0.1; stroke-opacity: 1; }
   #copertura {
     position: absolute; left: 12px; bottom: 32px; z-index: 1000; width: 268px; max-width: calc(100% - 24px);
     background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
@@ -1130,7 +1105,8 @@
   }
   #copertura[hidden] { display: none; }
   #copertura .cop-eyebrow { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.07em; color: var(--amaranto); }
-  #copertura h2 { margin: 3px 0 8px; font-size: 16px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.2; color: var(--ink); }
+  #copertura h2 { margin: 3px 0 4px; font-size: 16px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.2; color: var(--ink); }
+  .cop-avviso { margin: 0 0 9px; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
   .cop-chiave { display: flex; align-items: flex-start; gap: 9px; margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--ink-soft); }
   .cop-chiave b { color: var(--ink); }
   .cop-campione { flex: 0 0 auto; width: 16px; height: 14px; margin-top: 2px; border-radius: 3px; background: oklch(0.37 0.19 20 / 0.62); }
@@ -1144,6 +1120,8 @@
   .cop-piede { display: flex; align-items: center; gap: 14px; margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
   .cop-piede button { font-family: var(--font); font-size: 12px; font-weight: 700; color: var(--muted); background: none; border: none; padding: 4px 0; cursor: pointer; }
   .cop-piede button:hover { color: var(--amaranto); }
+  .cop-classifica { display: inline-block; margin-top: 9px; font-size: 12.5px; font-weight: 700; color: var(--amaranto); text-decoration: none; padding: 4px 0; }
+  .cop-classifica:hover { text-decoration: underline; }
   .cop-come { margin: 8px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
   .cop-come[hidden] { display: none; }
   /* Spento dall'utente: resta una riga per riaccenderlo. */
@@ -1161,6 +1139,258 @@
   .cop-lista b { margin-left: auto; font-weight: 800; color: var(--amaranto); font-variant-numeric: tabular-nums; white-space: nowrap; }
   /* Mappa stretta (sotto i 1100 px): la pillola dei 15 minuti va sopra la legenda. */
   @media (max-width: 1099px) { body.cop-mostrata #q15-toggle { left: auto; right: 152px; transform: none; } }
+
+  /* ---------- Lenti: Quartieri, 15 minuti, Ciclabili ----------
+     Desktop: in alto sulla mappa, a destra dello zoom (dove stava "Vista d'insieme", che scende
+     sotto); sopra la 3D (1050). Sotto i 1100 px l'etichetta va via e la legenda scende sotto il
+     selettore. Telefono: sotto la barra, a tutta larghezza (regole nella cornice del telefono). */
+  #lenti {
+    position: absolute; top: 12px; left: 52px; z-index: 1000; max-width: calc(100% - 64px);
+    display: flex; align-items: center; gap: 2px; padding: 3px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow);
+  }
+  #lenti .lenti-etichetta { padding: 0 6px 0 10px; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  #lenti button {
+    border: 0; background: transparent; border-radius: 999px; padding: 7px 14px; min-height: 32px;
+    font-family: var(--font); font-size: 13px; font-weight: 700; color: var(--ink-soft); cursor: pointer; white-space: nowrap;
+    transition: background 0.18s var(--ease), color 0.18s var(--ease);
+  }
+  #lenti button:hover { color: var(--amaranto); }
+  #lenti button[aria-pressed="true"] { background: var(--amaranto); color: #fff; }
+  #lenti button:focus-visible { outline: 2px solid var(--amaranto); outline-offset: 1px; }
+  #lenti button:disabled { cursor: default; color: var(--faint); }
+  #lenti button[aria-pressed="true"]:disabled { color: #fff; opacity: 0.6; }
+  body.vista-3d-on #lenti { z-index: 1070; }
+  body.presentazione-on #lenti { display: none; }
+  #reset-view { top: 58px; }
+  #vista-3d .v3d-reset { top: 58px; }
+  @media (max-width: 1099px) {
+    #lenti .lenti-etichetta { display: none; }
+    #legend { top: 58px; }
+  }
+
+  /* ---------- Lente Ciclabili: fatte, in corso, previste, GRAB ----------
+     Mappa pulita: aree, nomi, servizi, pillola dei 15 minuti spenti, tasselli in grigio; resta
+     il confine del comune (pane bpConfine). La legenda della lente prende il posto di quella di
+     Quartieri (in alto a destra); su telefono il posto del cartiglio, in basso. I pane della
+     lente non si vedono fuori dalla lente: il canvas di bpLinee coprirebbe le aree. */
+  body.lente-ciclabili #map .leaflet-tile-pane { filter: grayscale(1) contrast(0.9) brightness(1.06); opacity: 0.85; }
+  body.lente-ciclabili .leaflet-overlay-pane, body.lente-ciclabili .area-label,
+  body.lente-ciclabili .leaflet-servizi-pane, body.lente-ciclabili .leaflet-ciclabili-pane,
+  body.lente-ciclabili .leaflet-ingressoVelo-pane, body.lente-ciclabili .leaflet-ingressoOmbra-pane,
+  body.lente-ciclabili .leaflet-ingressoConfine-pane { visibility: hidden; }
+  body.lente-ciclabili .leaflet-overlay-pane * { pointer-events: none !important; }
+  /* #servizi-panel: col municipio scelto resta aperto in Quartieri; nella lente non si vede (torna uscendo) */
+  body.lente-ciclabili #legend, body.lente-ciclabili #q15-toggle, body.lente-ciclabili #reset-view,
+  body.lente-ciclabili #servizi-panel { display: none; }
+  body:not(.lente-ciclabili) .leaflet-bpConfine-pane, body:not(.lente-ciclabili) .leaflet-bpGrab-pane,
+  body:not(.lente-ciclabili) .leaflet-bpLinee-pane, body:not(.lente-ciclabili) .leaflet-bpAnno-pane,
+  body:not(.lente-ciclabili) .leaflet-bpSel-pane { display: none; }
+  #lente-ciclabili {
+    --bp-fatte: #1E7A45; --bp-corso: #E07B00; --bp-previste: #4F6A8F; --bp-grab: #6A3FA0;
+    position: absolute; top: 12px; right: 12px; z-index: 1000; width: 296px; max-width: calc(100% - 24px);
+    max-height: calc(100% - 200px); overflow-y: auto; overscroll-behavior: contain;
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: var(--shadow); padding: 13px 14px 10px;
+  }
+  #lente-ciclabili[hidden] { display: none; }
+  /* Mai una parola sola sull'ultima riga: pretty per tutto il testo della lente (schede e
+     fonti comprese), balance per le righe corte da due o tre righe. Solo impaginazione. */
+  #lente-ciclabili { text-wrap: pretty; }
+  #lente-ciclabili h2, #lente-ciclabili .bp-sotto, .bp-nome small, #bp-anno-testo, #bp-anno-nota,
+  .bp-lotti .bp-lotto-t, .bp-ris-nome, .bp-ris-stato, .bp-stato { text-wrap: balance; }
+  #lente-ciclabili h2 { margin: 0 0 3px; font-size: 16px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.2; color: var(--ink); }
+  #lente-ciclabili .bp-sotto { margin: 0 0 9px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+  .bp-strati { display: grid; gap: 2px; }
+  .bp-strato {
+    display: grid; grid-template-columns: 18px 34px minmax(0, 1fr) auto; align-items: center; gap: 8px;
+    padding: 6px 6px; margin: 0 -6px; border-radius: 9px; cursor: pointer;
+    font-size: 13.5px; font-weight: 700; color: var(--ink);
+  }
+  .bp-strato:hover { background: var(--bg-sink); }
+  .bp-strato input { margin: 0; width: 16px; height: 16px; accent-color: var(--bp-fatte); cursor: pointer; }
+  .bp-strato input:focus-visible { outline: 2px solid var(--amaranto); outline-offset: 2px; }
+  .bp-chiave { width: 34px; height: 14px; display: block; }
+  .bp-nome small { display: block; font-size: 11.5px; font-weight: 500; color: var(--muted); line-height: 1.3; }
+  /* Il pulsante del GRAB, sotto la sua riga (la riga e' l'ultima degli strati): apre la scheda */
+  .bp-vedi-grab {
+    display: inline-flex; align-items: center; gap: 6px; margin: 4px 0 2px 60px; padding: 6px 12px; min-height: 32px;
+    border: 1.5px solid var(--bp-grab); border-radius: 999px; background: none; font: inherit; font-size: 12.5px; font-weight: 700;
+    color: var(--bp-grab); cursor: pointer;
+  }
+  .bp-vedi-grab svg { width: 13px; height: 13px; flex: none; }
+  .bp-vedi-grab:hover { background: var(--bp-grab); color: #fff; }
+  .bp-vedi-grab:focus-visible { outline: 2px solid var(--bp-grab); outline-offset: 2px; }
+  .bp-km { font-size: 12.5px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #lente-ciclabili .bp-fonte { margin: 9px 0 0; padding-top: 8px; border-top: 1px solid var(--line-soft); font-size: 11px; line-height: 1.4; color: var(--muted); }
+  /* Timeline: fuori da Oggi la sezione strati si attenua (le caselle restano toccabili e
+     riportano a Oggi); il grafico e' un SVG ridisegnato a ogni passo. */
+  #lente-ciclabili.in-anno .bp-strati { opacity: 0.45; }
+  .bp-timeline { margin: 10px 0 0; padding-top: 9px; border-top: 1px solid var(--line-soft); }
+  .bp-timeline h3 { margin: 0 0 6px; font-size: 12.5px; font-weight: 800; color: var(--ink); }
+  #bp-grafico { display: block; width: 100%; height: auto; overflow: visible; }
+  #bp-grafico .bp-asse { font-size: 9px; font-weight: 600; fill: var(--muted); font-family: inherit; }
+  #bp-grafico .bp-valore { font-size: 9.5px; font-weight: 800; fill: var(--ink); font-family: inherit; }
+  .bp-cursore { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 10px; align-items: center; margin-top: 8px; }
+  #bp-play {
+    width: 34px; height: 34px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--panel);
+    font: inherit; font-size: 12px; line-height: 1; color: var(--ink); cursor: pointer;
+  }
+  #bp-play:hover:not(:disabled) { border-color: var(--ink-soft); }
+  #bp-play[aria-pressed="true"] { border-color: var(--amaranto); color: var(--amaranto); }
+  #bp-play:focus-visible { outline: 2px solid var(--amaranto); outline-offset: 2px; }
+  #bp-play:disabled, #bp-anno:disabled { opacity: 0.5; cursor: default; }
+  /* Cursore degli anni disegnato dal CSS (appearance: none): pollice di 22 px in ogni browser
+     (il pollice nativo di iOS e' piu' grande), cosi' la formula delle tacche vale per
+     costruzione. La traccia e' grigia, il pollice amaranto; il fuoco da tastiera e' un anello
+     attorno al pollice. L'altezza del controllo e' l'area da toccare (44 px su telefono). */
+  #bp-anno {
+    -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 34px; margin: 0; padding: 0;
+    background: none; cursor: pointer; touch-action: pan-y;
+  }
+  #bp-anno:focus { outline: none; }
+  #bp-anno::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--line); }
+  #bp-anno::-moz-range-track { height: 6px; border-radius: 3px; background: var(--line); }
+  #bp-anno::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; box-sizing: border-box; width: 22px; height: 22px; margin-top: -8px;
+    border: 3px solid var(--panel); border-radius: 50%; background: var(--amaranto);
+    box-shadow: 0 0 0 1px var(--amaranto), 0 1px 3px oklch(0.24 0.04 25 / 0.3);
+  }
+  #bp-anno::-moz-range-thumb {
+    box-sizing: border-box; width: 22px; height: 22px; border: 3px solid var(--panel); border-radius: 50%;
+    background: var(--amaranto); box-shadow: 0 0 0 1px var(--amaranto), 0 1px 3px oklch(0.24 0.04 25 / 0.3);
+  }
+  #bp-anno:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--amaranto); }
+  #bp-anno:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--amaranto); }
+  /* Colori forzati: le ombre spariscono, il fuoco torna un contorno del sistema. */
+  @media (forced-colors: active) { #bp-anno:focus-visible { outline: 2px solid CanvasText; outline-offset: 2px; } }
+  /* Tacche sotto il centro del pollice: un range mette il passo f a meta' pollice + f (larghezza
+     meno un pollice); --bp-pollice = larghezza del pollice qui sopra. */
+  .bp-tacche { --bp-pollice: 22px; position: relative; height: 14px; margin: 3px 0 0 44px; font-size: 10.5px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .bp-tacche span { position: absolute; top: 0; left: calc(var(--bp-pollice) / 2 + (100% - var(--bp-pollice)) * var(--f)); transform: translateX(-50%); white-space: nowrap; line-height: 14px; }
+  #bp-anno-testo { margin: 7px 0 0; min-height: 2.8em; font-size: 12.5px; line-height: 1.4; color: var(--ink); }
+  #bp-anno-testo b { font-weight: 800; }
+  #bp-anno-nota { margin: 3px 0 0; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+  #bp-anno-nota[hidden] { display: none; }
+  /* Scheda della tratta, del GRAB o del pezzo di OpenStreetMap: prende il posto della legenda,
+     nello stesso riquadro (il foglio su telefono e' del Task 8). */
+  #lente-ciclabili.con-scheda > :not(#bp-scheda) { display: none; }
+  /* Ricerca: sta nella legenda, quindi con una scheda aperta lascia il posto alla scheda e torna
+     con "Tutte le piste" (parola e risultati restano). */
+  .bp-ricerca { margin: 0 0 9px; }
+  #bp-cerca {
+    display: block; width: 100%; box-sizing: border-box; height: 38px; padding: 0 11px; margin: 0;
+    border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel);
+    font: inherit; font-size: 14px; color: var(--ink);
+  }
+  #bp-cerca:focus-visible { outline: 2px solid var(--amaranto); outline-offset: 1px; }
+  #bp-risultati { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 1px; }
+  #bp-risultati:empty { display: none; }
+  .bp-ris {
+    display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 9px; width: 100%;
+    min-height: 40px; padding: 6px 8px; margin: 0; border: 0; border-radius: 9px; background: none;
+    font: inherit; color: var(--ink); text-align: left; cursor: pointer; overflow-wrap: anywhere;
+  }
+  .bp-ris:hover { background: var(--bg-sink); }
+  .bp-ris:focus-visible { outline: 2px solid var(--amaranto); outline-offset: -2px; }
+  .bp-ris-nome { display: block; font-size: 13px; font-weight: 700; line-height: 1.3; }
+  .bp-ris-stato { display: block; margin-top: 1px; font-size: 11.5px; line-height: 1.3; color: var(--muted); }
+  .bp-ris-km { font-size: 12.5px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #bp-risultati .bp-vuoto { padding: 8px; font-size: 12.5px; color: var(--muted); }
+  #bp-scheda[hidden] { display: none; }
+  #bp-scheda { overflow-wrap: anywhere; }
+  #bp-scheda .bp-indietro {
+    display: inline-flex; align-items: center; gap: 5px; min-height: 32px; margin: -4px 0 4px; padding: 0 6px 0 0;
+    border: 0; background: none; font: inherit; font-size: 13px; font-weight: 700; color: var(--ink-soft); cursor: pointer;
+  }
+  #bp-scheda .bp-indietro:hover { color: var(--amaranto); }
+  #bp-scheda h2 { margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.25; color: var(--ink); }
+  #bp-scheda h2:focus { outline: none; }
+  #bp-scheda h2:focus-visible { outline: 2px solid var(--amaranto); outline-offset: 2px; }
+  #bp-scheda .bp-sotto { display: block; margin: 5px 0 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
+  .bp-stato { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: 13.5px; font-weight: 700; color: var(--ink); }
+  .bp-pallino { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+  .bp-tratto { flex: 0 0 auto; width: 18px; height: 5px; border-radius: 3px; background: var(--c); }
+  .bp-righe { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 11px 0 0; font-size: 13px; line-height: 1.35; }
+  .bp-righe dt { color: var(--muted); font-weight: 500; }
+  .bp-righe dd { margin: 0; font-weight: 600; color: var(--ink); }
+  .bp-mix { list-style: none; margin: 11px 0 0; padding: 0; display: grid; gap: 5px; font-size: 12.5px; color: var(--ink); }
+  .bp-mix li { display: flex; align-items: center; gap: 8px; }
+  .bp-mix-nome { min-width: 0; }
+  .bp-mix-km { margin-left: auto; padding-left: 8px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bp-link {
+    margin: 12px 0 0; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 700;
+    color: var(--amaranto); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-align: left;
+  }
+  .bp-lotti { list-style: none; margin: 11px 0 0; padding: 0; display: grid; gap: 6px; }
+  .bp-lotti button {
+    display: block; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+    background: var(--panel); font: inherit; font-size: 12.5px; color: var(--ink); text-align: left; cursor: pointer;
+  }
+  .bp-lotti button:hover { border-color: var(--ink-soft); }
+  .bp-lotti button[aria-pressed="true"] { border-color: var(--amaranto); box-shadow: inset 0 0 0 1px var(--amaranto); background: var(--amaranto-wash); }
+  .bp-lotti .bp-lotto-t { display: block; font-weight: 700; line-height: 1.3; }
+  .bp-lotti .bp-lotto-s { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+  #bp-scheda .bp-scheda-fonte { margin: 11px 0 0; padding-top: 8px; border-top: 1px solid var(--line-soft); font-size: 11px; line-height: 1.45; color: var(--muted); }
+  #bp-scheda .bp-scheda-fonte + .bp-scheda-fonte { margin-top: 2px; padding-top: 0; border-top: 0; }
+  @media (max-width: 1099px) { #lente-ciclabili { top: 58px; max-height: calc(100% - 246px); } }
+  /* Telefono: la legenda della lente e' un foglio dal basso a tre gradini (data-gradino, script
+     "Lente Ciclabili: il foglio del telefono"), coi gesti degli altri fogli (gestiFoglio).
+     - chiuso: titolo e le quattro caselle su due colonne, senza km; l'altezza (--bp-peek) la
+       misura lo script fino al fondo delle caselle, il resto e' sotto, tagliato.
+     - aperto (maniglia, tocco sul titolo, fuoco nella ricerca): tutto, alto 78dvh ma mai sopra
+       il selettore delle lenti e la riga dell'attribuzione (100% - 150 px della mappa).
+     - scheda: alto quanto il contenuto, al massimo 52dvh.
+     Sul telefono le caselle vengono prima della ricerca (order), come nel prototipo.
+     L'attribuzione sale sopra il foglio in ogni gradino (aggiornaCornice). */
+  @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
+    body.lente-ciclabili #cartiglio { display: none; }
+    #lente-ciclabili {
+      display: flex; flex-direction: column; top: auto; left: 0; right: 0; bottom: 0; width: auto; max-width: none;
+      height: var(--bp-peek, 178px); max-height: calc(100% - 150px); overflow: hidden; z-index: 1105;
+      padding: 22px 16px calc(14px + env(safe-area-inset-bottom)); border: none; border-radius: 16px 16px 0 0;
+      box-shadow: 0 -12px 40px oklch(0.24 0.04 25 / 0.22); transition: height 0.28s var(--ease);
+    }
+    #lente-ciclabili > * { flex: 0 0 auto; }
+    #lente-ciclabili > .bp-strati { order: 1; }
+    /* il pulsante del GRAB dopo la ricerca (stesso order, viene dopo nel DOM): sopra, a 320 px
+       la spingerebbe fuori dal foglio aperto */
+    #lente-ciclabili > .bp-vedi-grab { order: 2; align-self: flex-start; margin-top: 10px; }
+    #lente-ciclabili > .bp-ricerca { order: 2; margin: 18px 0 0; }   /* oltre il bordo del chiuso: non spunta */
+    #lente-ciclabili > .bp-timeline { order: 3; }
+    #lente-ciclabili > .bp-fonte { order: 4; }
+    #lente-ciclabili > #bp-scheda { order: 5; }
+    #lente-ciclabili[data-gradino="aperto"] { height: min(78dvh, calc(100% - 150px)); overflow-y: auto; overscroll-behavior: contain; }
+    #lente-ciclabili[data-gradino="scheda"] { height: auto; max-height: min(52dvh, calc(100% - 150px)); overflow-y: auto; overscroll-behavior: contain; }
+    /* La maniglia resta in cima anche col foglio scorso (sticky, a tutta larghezza sopra il testo);
+       la scheda nasconde gli altri figli, non la maniglia. */
+    #lente-ciclabili > #bp-maniglia {
+      position: sticky; top: -22px; left: auto; transform: none; order: -1;   /* sticky conta dal bordo del contenuto: -22 = padding in alto */ flex: 0 0 22px; align-self: stretch;
+      width: auto; margin: -22px -16px 0; border-radius: 16px 16px 0 0; background: var(--panel);
+    }
+    #lente-ciclabili.con-scheda > #bp-maniglia { display: block; }
+    #lente-ciclabili h2 { font-size: 15.5px; }
+    #lente-ciclabili > h2 { margin-bottom: 6px; }
+    #lente-ciclabili[data-gradino="chiuso"] { cursor: pointer; }
+    #lente-ciclabili[data-gradino="chiuso"] > .bp-sotto { display: none; }
+    #bp-cerca { font-size: 16px; height: 42px; }
+    /* Chiuso: due colonne, la chiave corta, niente km ne' spiegazioni. */
+    #lente-ciclabili[data-gradino="chiuso"] .bp-strati { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 8px; row-gap: 2px; }
+    #lente-ciclabili[data-gradino="chiuso"] .bp-strato { grid-template-columns: 18px 26px minmax(0, 1fr); gap: 7px; margin: 0; padding: 6px 4px; min-height: 44px; font-size: 13.5px; cursor: pointer; }
+    #lente-ciclabili[data-gradino="chiuso"] .bp-chiave { width: 26px; }
+    #lente-ciclabili[data-gradino="chiuso"] .bp-km, #lente-ciclabili[data-gradino="chiuso"] .bp-nome small,
+    #lente-ciclabili[data-gradino="chiuso"] .bp-vedi-grab { display: none; }
+    .bp-vedi-grab { min-height: 44px; margin-left: 0; }
+    .bp-strato { min-height: 44px; }
+    .bp-strato input { width: 18px; height: 18px; }
+    #lente-ciclabili .bp-fonte { font-size: 10.5px; }
+    /* Timeline nel foglio aperto: grafico basso (piu' stretto e centrato), tasti da dito. */
+    #bp-grafico { max-height: 100px; }
+    .bp-cursore { grid-template-columns: 44px minmax(0, 1fr); }
+    #bp-play { width: 44px; height: 44px; font-size: 14px; }
+    #bp-anno { height: 44px; }
+    .bp-tacche { margin-left: 54px; }
+  }
 
   /* ---------- Telefono: cornice essenziale ----------
      Ogni schermata mostra una cosa, il resto si apre a richiesta. Testata in una riga, barra
@@ -1202,6 +1432,14 @@
     }
     #barra-mappa > #vista-dd { margin: 0; flex: 0 0 auto; box-shadow: var(--shadow-sm); }
     #barra-mappa > #vista-dd button { font-size: 12.5px; padding: 0 12px; min-height: 36px; }
+    /* Lenti: sotto la barra, a tutta larghezza. Sotto i risultati della ricerca, i fogli e la
+       scheda d'area, che tirati su arrivano sotto la barra e la coprono (in 2D la scheda ha lo
+       stesso 1000 e viene dopo nel DOM); in 3D sopra la mappa (1050) e l'attribuzione (1055),
+       sotto la scheda (1060). L'avviso scende sotto di lei. */
+    #lenti { top: 62px; left: 10px; right: 10px; max-width: none; z-index: 1000; box-shadow: var(--shadow-sm); }
+    body.vista-3d-on #lenti { z-index: 1056; }
+    #lenti .lenti-etichetta { display: none; }
+    #lenti button { flex: 1 1 0; min-width: 0; min-height: 40px; padding: 0 6px; font-size: 13px; }
     /* Risultati della ricerca: aree e vie, sotto la barra, a tutta larghezza. */
     #cerca-risultati {
       display: none; position: absolute; left: 0; right: 0; top: 52px; max-height: min(60vh, 440px); overflow-y: auto;
@@ -1230,12 +1468,12 @@
     .leaflet-top.leaflet-left .leaflet-control { margin: 0 10px 0 0; }
     body.cornice-alta .leaflet-top.leaflet-left { display: none; }
     #legend { position: static; }
-    #toast { top: 64px; }
+    #toast { top: 118px; }   /* sotto barra e lenti */
 
     /* Cartiglio in basso: dove sei (Roma o il municipio) e i due tasti. Sparisce quando il
        fondo e' di una scheda, di un foglio o dei 15 minuti. */
     #cartiglio {
-      display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "nome azioni" "meta meta";
+      display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "nome azioni" "meta meta" "cifre cifre";
       align-items: center; column-gap: 10px; row-gap: 3px;
       position: absolute; left: 10px; right: 10px; bottom: 26px; z-index: 1105;
       background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
@@ -1246,6 +1484,11 @@
     #cartiglio .ct-meta { grid-area: meta; font-size: 12.5px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #cartiglio .ct-meta b { color: var(--ink); font-weight: 700; }
     #cartiglio .ct-azioni { grid-area: azioni; display: flex; gap: 6px; }
+    /* Nel municipio le sue cifre, in forma corta; a Roma niente. Link a 44 px al tocco. */
+    #cartiglio .cifre-mun { grid-area: cifre; margin-top: 4px; padding-top: 7px; }
+    #cartiglio .cifre-mun .ic-riga { margin-top: 2px; font-size: 12.5px; }
+    #cartiglio .cifre-mun .ic-link { margin-top: 0; padding: 12px 0; font-size: 13px; line-height: 20px; }
+    #cartiglio .cifre-mun .ic-fonte { margin-top: 0; }
     #cartiglio .ct-azioni button, #cartiglio #drawer-toggle {
       position: static; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 13px;
       border: 1px solid var(--line); border-radius: 999px; background: var(--bg-sink); box-shadow: none;
@@ -1304,6 +1547,10 @@
       display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px 16px; padding: 12px 0 2px; border-top: none;
     }
     #livelli-foglio #legend .leg-types .lt { font-size: 12.5px; }
+    /* la casella delle piste (anche in 3D): da toccare col dito */
+    #livelli-foglio #legend .leg-types label.lt { min-height: 40px; }
+    #livelli-foglio #legend .leg-types .lt input { width: 18px; height: 18px; }
+    #livelli-foglio .ciclabili-avviso { font-size: 12.5px; }
     #livelli-foglio #filtro-tipo { margin: 0; }
     #livelli-foglio .tipo-btn { min-height: 44px; font-size: 13.5px; }
 
@@ -1318,8 +1565,7 @@
     #info-panel h2 { margin: 7px 44px 12px 0; font-size: 20px; }
     #info-panel:not(.scheda-alta) h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #info-panel:not(.scheda-alta) > dl, #info-panel:not(.scheda-alta) > .share,
-    #info-panel:not(.scheda-alta) > #info-servizi, #info-panel:not(.scheda-alta) > #info-cifre { display: none !important; }
-    #info-cifre .ic-link { padding: 12px 0; margin-top: 0; font-size: 13px; line-height: 20px; }   /* 44 px al tocco */
+    #info-panel:not(.scheda-alta) > #info-servizi { display: none !important; }
     #info-panel:not(.scheda-alta) { cursor: pointer; }
     #info-panel:not(.scheda-alta) button { cursor: pointer; }
     #info-azioni { display: flex; gap: 8px; }
@@ -1449,7 +1695,7 @@
     #livelli-foglio .cop-come { font-size: 12.5px; }
     #livelli-copertura:empty, #livelli-copertura:has(> #copertura[hidden]) { display: none; }
     #livelli-copertura:empty + .lv-sez, #livelli-copertura:has(> #copertura[hidden]) + .lv-sez { border-top: none; }
-    #cartiglio.con-cop { grid-template-areas: "cop cop" "nome azioni" "meta meta"; }
+    #cartiglio.con-cop { grid-template-areas: "cop cop" "nome azioni" "meta meta" "cifre cifre"; }
     #cop-striscia {
       grid-area: cop; display: flex; align-items: center; gap: 9px; width: 100%; min-height: 40px; margin: -2px 0 4px;
       padding: 0 0 7px; border: none; border-bottom: 1px solid var(--line-soft); background: none; text-align: left;
@@ -1599,7 +1845,7 @@
   .intro-nasc:not(.intro-ui) #overview, .intro-nasc:not(.intro-ui) #sidebar, .intro-nasc:not(.intro-ui) #barra-mappa,
   .intro-nasc:not(.intro-ui) #cartiglio, .intro-nasc:not(.intro-ui) #drawer-toggle, .intro-nasc:not(.intro-ui) #legend,
   .intro-nasc:not(.intro-ui) #attribution, .intro-nasc:not(.intro-ui) #northarrow, .intro-nasc:not(.intro-ui) #inset,
-  .intro-nasc:not(.intro-ui) #q15-toggle, .intro-nasc:not(.intro-ui) .leaflet-control-container,
+  .intro-nasc:not(.intro-ui) #q15-toggle, .intro-nasc:not(.intro-ui) #lenti, .intro-nasc:not(.intro-ui) .leaflet-control-container,
   .intro-nasc:not(.intro-ui) #vista-3d .maplibregl-ctrl-top-left, .intro-nasc:not(.intro-ui) #vista-3d .maplibregl-ctrl-top-right,
   .intro-nasc:not(.intro-ui) #vista-3d .maplibregl-ctrl-bottom-left, .intro-nasc:not(.intro-ui) #vista-3d .maplibregl-ctrl-bottom-right,
   .intro-nasc:not(.intro-ui) #vista-3d .v3d-ui, .intro-nasc:not(.intro-ui) #vista-3d .v3d-etichetta { opacity: .001 !important; }
@@ -1609,14 +1855,14 @@
   .intro-nasc #overview, .intro-nasc #sidebar, .intro-nasc #barra-mappa, .intro-nasc #cartiglio, .intro-nasc .leaflet-control-container { will-change: opacity; }
   .intro-ui #topbar, .intro-ui #topbar .brand-titles p, .intro-ui #topbar .donor, .intro-ui #topbar-azioni, .intro-ui #amaranto-rule,
   .intro-ui #overview, .intro-ui #sidebar, .intro-ui #barra-mappa, .intro-ui #cartiglio, .intro-ui #drawer-toggle, .intro-ui #legend,
-  .intro-ui #attribution, .intro-ui #northarrow, .intro-ui #inset, .intro-ui #q15-toggle, .intro-ui .leaflet-control-container,
+  .intro-ui #attribution, .intro-ui #northarrow, .intro-ui #inset, .intro-ui #q15-toggle, .intro-ui #lenti, .intro-ui .leaflet-control-container,
   .intro-ui #vista-3d .maplibregl-ctrl-top-left, .intro-ui #vista-3d .maplibregl-ctrl-top-right,
   .intro-ui #vista-3d .maplibregl-ctrl-bottom-left, .intro-ui #vista-3d .maplibregl-ctrl-bottom-right,
   .intro-ui #vista-3d .v3d-ui, .intro-ui #vista-3d .v3d-etichetta {
     transition: opacity .38s var(--ease) var(--d, 0s), background-color .38s var(--ease) var(--d, 0s) !important;
   }
   .intro-ui #overview { --d: .04s; }
-  .intro-ui #sidebar, .intro-ui #barra-mappa { --d: .08s; }
+  .intro-ui #sidebar, .intro-ui #barra-mappa, .intro-ui #lenti { --d: .08s; }
   .intro-ui #cartiglio, .intro-ui #drawer-toggle, .intro-ui #legend, .intro-ui #attribution, .intro-ui #northarrow,
   .intro-ui #inset, .intro-ui #q15-toggle, .intro-ui .leaflet-control-container, .intro-ui #vista-3d .maplibregl-ctrl-top-left,
   .intro-ui #vista-3d .maplibregl-ctrl-top-right, .intro-ui #vista-3d .maplibregl-ctrl-bottom-left,
@@ -2019,6 +2265,8 @@
 
   <main id="map-wrap">
     <div id="map"></div>
+    <!-- Lenti: cosa mostra la 2D (vaiLente nello script). L'etichetta si vede solo su desktop largo. -->
+    <div id="lenti" role="group" aria-label="Cosa vuoi vedere"><span class="lenti-etichetta" aria-hidden="true">Cosa vuoi vedere</span><button type="button" data-lente="quartieri" aria-pressed="true">Quartieri</button><button type="button" data-lente="15" aria-pressed="false">15 minuti</button><button type="button" data-lente="ciclabili" aria-pressed="false">Ciclabili</button></div>
     <button id="drawer-toggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Apri o chiudi l'elenco">&#9776; Elenco</button>
 
     <button id="reset-view" type="button">&#8592;&nbsp; Vista d'insieme</button>
@@ -2034,6 +2282,7 @@
       <button type="button" id="cop-striscia" aria-controls="livelli-foglio" hidden><span class="cop-campione" aria-hidden="true"></span><span id="cop-striscia-testo"></span><span class="cop-freccia" aria-hidden="true">&rsaquo;</span></button>
       <div class="ct-nome" id="cartiglio-nome"></div>
       <div class="ct-meta" id="cartiglio-meta"></div>
+      <div class="cifre-mun" id="cartiglio-cifre" hidden></div>
       <div class="ct-azioni" id="cartiglio-azioni">
         <button id="livelli-btn" type="button" aria-controls="livelli-foglio" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>Livelli</button>
       </div>
@@ -2057,17 +2306,55 @@
         <div class="lt"><span class="lt-mark" id="lt-hatch"></span>Zone funzionali</div>
         <label class="lt" id="lt-ciclabili" hidden><input type="checkbox" id="chk-ciclabili"><span class="lt-mark lt-bici" aria-hidden="true"></span>Piste ciclabili</label>
         <div class="ciclabili-chiave" id="lt-ciclabili-chiave" hidden><span><span class="lt-bici" aria-hidden="true"></span>pista separata</span><span><span class="lt-bici lt-corsia" aria-hidden="true"></span>corsia sulla strada</span><span>da OpenStreetMap</span></div>
+        <button type="button" class="lt-vai" id="lt-ciclabili-vai" hidden>Apri la vista delle ciclabili</button>
+        <p class="ciclabili-avviso" id="lt-ciclabili-avviso" role="status" hidden></p>
       </div>
     </div>
 
     <div id="copertura" role="region" aria-label="Dove mancano servizi a 15 minuti a piedi" hidden>
       <span class="cop-eyebrow">A piedi in 15 minuti</span>
       <h2>Dove mancano servizi vicini</h2>
+      <p class="cop-avviso">Progetto sperimentale, prima fase: dati indicativi e non ufficiali</p>
       <p class="cop-chiave"><span class="cop-campione" aria-hidden="true"></span><span id="cop-quota"></span></p>
       <div class="cop-conta" id="cop-conta" role="group" aria-label="Quali servizi contare"></div>
+      <a class="cop-classifica" href="/15-minuti">La classifica dei quartieri &rarr;</a>
       <p class="cop-come" id="cop-come" hidden>Esagoni di 250 metri dove abitano almeno 50 persone (stima GHS-POP 2025, Commissione europea). Per ognuno il tempo a piedi, a 4,8 km/h sulle strade di OpenStreetMap, fino al nido, alla scuola dell'infanzia, primaria e media, alla farmacia e al parco pi&ugrave; vicini. Case della Comunit&agrave; e pronto soccorso sono pochi per tutta la citt&agrave;: non colorano la mappa, li trovi toccando una zona. Tempi indicativi.</p>
       <div class="cop-piede"><button type="button" class="cop-nascondi" id="cop-nascondi">Nascondi</button><button type="button" class="cop-come-btn" id="cop-come-btn" aria-expanded="false" aria-controls="cop-come">Come si calcola</button><button type="button" class="cop-mostra" id="cop-mostra">Mostra dove mancano servizi a 15 minuti</button></div>
     </div>
+
+    <!-- Lente Ciclabili: strati e km (script: blocco "Lente Ciclabili"). Testi in bozza. -->
+    <section id="lente-ciclabili" role="region" aria-label="Piste ciclabili" data-gradino="chiuso" hidden>
+      <button type="button" class="foglio-maniglia" id="bp-maniglia" aria-controls="lente-ciclabili" aria-expanded="false" aria-label="Apri il pannello delle piste"></button>
+      <h2>Piste ciclabili di Roma</h2>
+      <p class="bp-sotto">Quelle esistenti, quelle in costruzione e quelle previste</p>
+      <div class="bp-ricerca" role="search">
+        <input id="bp-cerca" type="search" placeholder="Cerca una pista o una via" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Cerca una pista per nome" aria-controls="bp-risultati">
+        <p id="bp-ris-stato" class="bp-sr" role="status" aria-live="polite" aria-atomic="true"></p>
+        <ul id="bp-risultati"></ul>
+      </div>
+      <div class="bp-strati" role="group" aria-label="Sulla mappa">
+        <label class="bp-strato"><input type="checkbox" data-strato="fatte" checked><svg class="bp-chiave" viewBox="0 0 34 14" aria-hidden="true"><line x1="2" y1="4" x2="32" y2="4" stroke="var(--bp-fatte)" stroke-width="3" stroke-linecap="round"/><line x1="2" y1="11" x2="32" y2="11" stroke="var(--bp-fatte)" stroke-width="2.6" stroke-dasharray="5 4"/></svg><span class="bp-nome">Percorribili<small>pista piena, corsia tratteggiata</small></span><span class="bp-km" id="bp-km-fatte"></span></label>
+        <label class="bp-strato"><input type="checkbox" data-strato="corso" checked><svg class="bp-chiave" viewBox="0 0 34 14" aria-hidden="true"><line x1="2" y1="7" x2="32" y2="7" stroke="var(--bp-corso)" stroke-width="3.4" stroke-linecap="round"/></svg><span class="bp-nome">In corso<small>appaltate, in cantiere, finanziate</small></span><span class="bp-km" id="bp-km-corso"></span></label>
+        <label class="bp-strato"><input type="checkbox" data-strato="previste"><svg class="bp-chiave" viewBox="0 0 34 14" aria-hidden="true"><line x1="3" y1="7" x2="32" y2="7" stroke="var(--bp-previste)" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="0.1 6"/></svg><span class="bp-nome">Previste<small>programmate o pianificate</small></span><span class="bp-km" id="bp-km-previste"></span></label>
+        <label class="bp-strato"><input type="checkbox" data-strato="grab" checked><svg class="bp-chiave" viewBox="0 0 34 14" aria-hidden="true"><line x1="2" y1="7" x2="32" y2="7" stroke="var(--bp-grab)" stroke-width="4.6" stroke-linecap="round"/></svg><span class="bp-nome">GRAB<small>l'anello ciclabile, in costruzione</small></span><span class="bp-km" id="bp-km-grab"></span></label>
+      </div>
+      <button type="button" class="bp-vedi-grab" id="bp-vedi-grab"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>Vedi il GRAB</button>
+      <!-- Timeline della rete (script: blocco "Lente Ciclabili: la timeline"): grafico ISTAT, cursore degli anni, riga di testo -->
+      <div class="bp-timeline" role="group" aria-labelledby="bp-tl-titolo">
+        <h3 id="bp-tl-titolo">Com'è cresciuta la rete</h3>
+        <svg id="bp-grafico" viewBox="0 0 268 92" role="img" aria-label="Chilometri di rete ciclabile a Roma per ISTAT"></svg>
+        <div class="bp-cursore">
+          <button type="button" id="bp-play" aria-label="Fai scorrere gli anni" aria-pressed="false" disabled>&#9654;&#xFE0E;</button>
+          <input type="range" id="bp-anno" min="0" max="0" step="1" value="0" aria-label="Anno della rete" aria-valuetext="Oggi" disabled>
+        </div>
+        <div class="bp-tacche" aria-hidden="true"></div>
+        <p id="bp-anno-testo"></p>
+        <p id="bp-anno-annuncio" class="bp-sr" role="status" aria-live="polite" aria-atomic="true"></p>
+        <p id="bp-anno-nota" hidden>In amaranto le piste disegnate in OpenStreetMap nell'anno, nuove o già esistenti</p>
+      </div>
+      <p class="bp-fonte">Percorribili: OpenStreetMap. In corso e previste: Biciplan di Roma Servizi per la Mobilità, stato a febbraio 2025. Grafico: ISTAT. Piste negli anni: Roma Servizi per la Mobilità (gennaio 2023) fino al 2022, OpenStreetMap dal 2023 (approssimate)</p>
+      <div id="bp-scheda" role="region" aria-labelledby="bp-scheda-titolo" hidden></div>
+    </section>
 
     <div id="servizi-panel" hidden>
       <button type="button" class="foglio-maniglia" id="servizi-maniglia" aria-label="Chiudi i servizi"></button>
@@ -2104,13 +2391,6 @@
         <div class="is-tag">Servizi</div>
         <div class="is-line" id="info-servizi-line"></div>
         <div id="info-griglia"></div>
-      </div>
-      <div id="info-cifre" hidden>
-        <div class="ic-tag" id="info-cifre-tag"></div>
-        <p class="ic-riga" id="info-cifre-spesa"></p>
-        <p class="ic-riga" id="info-cifre-progetti"></p>
-        <a class="ic-link" id="info-cifre-link" href="#" target="_blank" rel="noopener"></a>
-        <p class="ic-fonte" id="info-cifre-fonte"></p>
       </div>
     </div>
 
@@ -2163,7 +2443,8 @@
       <p>Dati: Roma Capitale, geoportale GeoRoma, scaricati a ottobre 2026: deliberazione n. 150/2026 (aree), stradario, Piano dei Servizi, servizi educativi 2025/26, numeri civici. Dati aperti (art. 52, comma 2, del CAD); dove la licenza &egrave; dichiarata &egrave; la <a href="https://creativecommons.org/licenses/by/4.0/deed.it" target="_blank" rel="noopener">CC BY 4.0</a>.</p>
       <p>&copy; OpenStreetMap contributors (<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>): mappa di base, confini dei municipi, posizione di alcuni pronto soccorso, stazioni della metro, fermate del tram, stazioni dei treni, piste ciclabili e reti dei 15 minuti a piedi e in bici. Le reti sono database derivati da OpenStreetMap, sotto la stessa licenza: il metodo per rifarle &egrave; nel repository del progetto.</p>
       <p>Farmacie: anagrafe del Ministero della Salute (<a href="https://www.dati.gov.it/iodl/2.0/" target="_blank" rel="noopener">IODL 2.0</a>) al 30/10/2026, solo quelle attive, con le posizioni dai numeri civici di Roma Capitale. Ministero dell'Istruzione e del Merito (<a href="https://www.dati.gov.it/iodl/2.0/" target="_blank" rel="noopener">IODL 2.0</a>): anagrafe delle scuole statali e paritarie, a.s. 2026/27. Case della comunit&agrave;: monitoraggio AGENAS al 31/12/2025. Pronto soccorso: elenco della Regione Lazio.</p>
-      <p id="fonte-copertura">Abitanti della prima vista: GHS-POP 2025, Commissione europea, Joint Research Centre (<a href="https://creativecommons.org/licenses/by/4.0/deed.it" target="_blank" rel="noopener">CC BY 4.0</a>), sommati per esagoni di 250 metri.</p>
+      <p id="fonte-copertura">15 minuti: abitanti da GHS-POP 2025, Commissione europea, Joint Research Centre (<a href="https://creativecommons.org/licenses/by/4.0/deed.it" target="_blank" rel="noopener">CC BY 4.0</a>), sommati per esagoni di 250 metri.</p>
+      <p id="fonte-ciclabili">Ciclabili: il Biciplan di Roma Servizi per la Mobilit&agrave;, stato a febbraio 2025. La licenza non &egrave; dichiarata e lo usiamo con l'attribuzione. Il piano non risulta ancora approvato con una delibera. Le piste datate fino al 2022 vengono dallo strato di gennaio 2023, sempre di Roma Servizi per la Mobilit&agrave; (<a href="https://creativecommons.org/licenses/by/4.0/deed.it" target="_blank" rel="noopener">CC BY 4.0</a>). I chilometri di rete dal 2008 al 2024 sono di ISTAT, Dati ambientali nelle citt&agrave; (<a href="https://creativecommons.org/licenses/by/4.0/deed.it" target="_blank" rel="noopener">CC BY 4.0</a>), riportati senza modifiche. Lo stato aggiornato e le piste dal 2023 al 2025 vengono da OpenStreetMap (ODbL).</p>
       <p>Dati rielaborati: geometrie semplificate, accorpamenti, geocodifica.</p>
       <p>Software: Leaflet (<a href="leaflet-LICENSE.txt" target="_blank" rel="noopener">BSD-2</a>); vista 3D, MapLibre GL (<a href="3d/LICENSE-maplibre-gl.txt" target="_blank" rel="noopener">BSD-3</a>); carattere Montserrat (<a href="OFL.txt" target="_blank" rel="noopener">SIL OFL 1.1</a>).</p>
     </div>
@@ -2380,7 +2661,9 @@
   // Fonti per esteso nel pannello "Cos'e'"; qui la riga breve, sempre sulla mappa.
   // "Progetto indipendente" sempre visibile, anche su telefono e da un link diretto, dove il
   // pannello "Cos'e'" non si apre da solo.
-  document.getElementById("attribution").innerHTML = 'Progetto indipendente &middot; <button type="button" id="att-dati">Dati: Roma Capitale</button><span class="att-altre">, GeoRoma e altre fonti</span> &middot; &copy;&nbsp;<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap<span class="att-altre"> contributors</span></a>';
+  document.getElementById("attribution").innerHTML = '<span id="att-quartieri">Progetto indipendente &middot; <button type="button" id="att-dati">Dati: Roma Capitale</button><span class="att-altre">, GeoRoma e altre fonti</span> &middot; &copy;&nbsp;<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap<span class="att-altre"> contributors</span></a></span>' +
+    // dentro la lente Ciclabili la riga elenca le tre fonti dei numeri (la scelta e' di CSS: body.lente-ciclabili)
+    '<span id="att-ciclabili">Progetto indipendente &middot; <button type="button" id="att-dati-cicl">Dati e fonti</button> &middot; &copy;&nbsp;<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &middot; <a href="https://romamobilita.it/" target="_blank" rel="noopener">Roma Servizi per la Mobilit&agrave;</a> &middot; <a href="https://www.istat.it/note-legali/" target="_blank" rel="noopener">ISTAT</a></span>';
 
   L.control.scale({ position: "bottomright", imperial: false, maxWidth: 130 }).addTo(map);
 
@@ -2417,7 +2700,7 @@
       var entry = { feature: feature, layer: layer, labelLatLng: puntoEtichetta(feature.geometry), li: null };
       entries.push(entry);
       // Col calcolo dei 15 minuti acceso il tocco sposta il punto (lo gestisce map.on("click")).
-      // Sopra una zona colorata della prima vista il tocco apre la scheda della zona (copTocco).
+      // Sopra una zona colorata della lente 15 minuti il tocco apre la scheda della zona (copTocco).
       layer.on("click", function (ev) { if (q15.attivo || copTocco(ev.latlng)) return; tracciaArea(entry); selezionaEntry(entry, false); });
       // I poligoni non sono una tappa del Tab: da tastiera si sceglie dall'elenco.
       layer.on("add", function () { var el = layer.getElement && layer.getElement(); if (el) el.setAttribute("tabindex", "-1"); });
@@ -2854,6 +3137,8 @@
 
   // --- Selezione ---
   function selezionaEntry(entry, daLista, senzaZoom) {
+    // La lente Ciclabili non ha schede d'area: un'area scelta (elenco, ricerca) riporta a Quartieri.
+    if (lente === "ciclabili") vaiLente("quartieri", { silenzioso: true });
     if (selectedLayer && selectedLayer !== entry.layer) { quartieriLayer.resetStyle(selectedLayer); applicaRetino(selectedLayer, selectedEntry.feature.properties); }
     selectedLayer = entry.layer; selectedEntry = entry;
     entry.layer.setStyle({ color: AMARANTO, weight: 2.4, opacity: 1, fillColor: colorMunicipio(entry.feature.properties.municipio_num_arabo), fillOpacity: opacitaSelezione(entry.feature.properties) });
@@ -2881,6 +3166,7 @@
     }
     aggiornaEtichette();
     aggiornaReset();
+    if (typeof cop !== "undefined" && cop) copAggiorna();   // esagoni dentro la nuova area
     if (daLista && window.matchMedia(MQ_TELEFONO).matches) {
       chiudiDrawer();
       // Il cassetto si chiude: il focus passa alla scheda appena aperta, a transizione finita.
@@ -2890,6 +3176,7 @@
   var presentazioneUscendoDaHash = false;
   function deseleziona() {
     if (selectedLayer) { quartieriLayer.resetStyle(selectedLayer); if (selectedEntry) applicaRetino(selectedLayer, selectedEntry.feature.properties); selectedLayer = null; selectedEntry = null; }
+    if (typeof cop !== "undefined" && cop) copAggiorna();
     pulisciVia();
     if (puntoLayer) puntoLayer.clearLayers();   // il punto "dove sono" va via con la scheda
     document.getElementById("info-panel").classList.remove("visible");
@@ -2903,8 +3190,9 @@
     aggiornaEtichette();
     aggiornaReset();
     // Scheda chiusa: l'hash di area o via non deve riaprirla a un ricaricamento.
-    if (history.replaceState && !(q15 && q15.attivo) && !presentazioneOn && !presentazioneUscendoDaHash && !/^#(15=|3d(\/|$)|presentazione$)/.test(location.hash) && location.hash)
-      history.replaceState(null, "", location.pathname + location.search);
+    // Diventa quello della lente accesa; un hash di lente non si tocca (ci si arriva da un link).
+    if (history.replaceState && !(q15 && q15.attivo) && !presentazioneOn && !presentazioneUscendoDaHash && !/^#(15=|3d(\/|$)|presentazione$|copertura$|ciclabili(=|$))/.test(location.hash) && location.hash && !lenteChiudendo)
+      history.replaceState(null, "", hashLente() || location.pathname + location.search);
   }
 
   function mostraInfo(props) {
@@ -2932,7 +3220,6 @@
     } else { shareEl.style.display = "none"; }
     aggiornaBloccoVia(props);
     aggiornaServiziScheda(props); // vedi "Servizi nel focus": conteggi per categoria
-    aggiornaCifreMunicipio(props);
     // Su telefono il foglio Servizi prende il posto della scheda: un'area scelta (ricerca,
     // elenco, mappa) lo chiude e torna la scheda.
     if (suMobile() && serviziPanelEl) chiudiFoglioServizi();
@@ -2941,37 +3228,42 @@
   }
   document.getElementById("info-close").addEventListener("click", deseleziona);
 
-  // "Il Municipio X in cifre": le cifre sono del municipio in cui l'area si trova, non dell'area.
-  function aggiornaCifreMunicipio(props) {
-    var box = document.getElementById("info-cifre");
-    var n = String(props.municipio_num_arabo), c = MUNICIPI_CIFRE && MUNICIPI_CIFRE.m[n];
-    if (!c) { box.hidden = true; return; }
+  // "Il Municipio X in cifre" nel riquadro del municipio: riepilogo della barra laterale (2D),
+  // cartiglio della 3D su desktop (vista-3d.js, opzione cifre) e cartiglio del telefono.
+  // compatto: la forma corta del telefono, senza titoletto. Svuota il contenitore e lo nasconde
+  // se il municipio non ha cifre; restituisce true se le ha scritte.
+  function riempiCifreMunicipio(box, arabo, compatto) {
+    var n = String(arabo), c = MUNICIPI_CIFRE && MUNICIPI_CIFRE.m[n];
+    box.textContent = "";
+    box.hidden = !c;
+    if (!c) return false;
     var it = function (v, d) { return v.toLocaleString("it-IT", { minimumFractionDigits: d, maximumFractionDigits: d }); };
     var euro = function (v) {
       return v >= 1e6 ? it(v / 1e6, 1) + " mln €" : v >= 1e3 ? it(Math.round(v / 1e3), 0) + " mila €" : it(Math.round(v), 0) + " €";
     };
     var b = function (testo) { var el = document.createElement("b"); el.textContent = testo; return el; };
-    var riga = function (id, parti) {
-      var p = document.getElementById(id); p.textContent = "";
-      parti.forEach(function (x) { p.appendChild(typeof x === "string" ? document.createTextNode(x) : x); });
-      return p;
+    var riga = function (tag, cls, parti) {
+      var el = document.createElement(tag); el.className = cls;
+      parti.forEach(function (x) { el.appendChild(typeof x === "string" ? document.createTextNode(x) : x); });
+      return box.appendChild(el);
     };
-    document.getElementById("info-cifre-tag").textContent = "Il Municipio " + c.r + " in cifre";
-    riga("info-cifre-spesa", ["Spesa del municipio per abitante: ", b(it(Math.round(c.s), 0) + " €"),
-      " nel\u00a02026, " + c.p + "°\u00a0su\u00a015"]).title = "Stanziamenti di spesa 2026 del municipio divisi per i residenti. Posizione fra i 15 municipi: 1° = spesa per abitante più alta.";
-    riga("info-cifre-progetti", c.n
-      ? ["Progetti PNRR e Giubileo 2025 sul territorio: ", b(c.n + (c.n === 1 ? " progetto" : " progetti")), ", ", b(euro(c.e)),
-         c.nn ? " (di cui " + c.nn + " senza importo)" : ""]
-      : ["Progetti PNRR e Giubileo 2025 sul territorio: nessuno collocato solo in questo municipio"]);
-    var link = document.getElementById("info-cifre-link");
+    var spesa = b(it(Math.round(c.s), 0) + " €"), pos = c.p + "°\u00a0su\u00a015";
+    var progetti = c.n ? b(c.n + (c.n === 1 ? " progetto" : " progetti")) : null, senza = c.nn ? " (di cui " + c.nn + " senza importo)" : "";
+    if (!compatto) riga("div", "ic-tag", ["Il Municipio " + c.r + " in cifre"]);
+    riga("p", "ic-riga", compatto ? [spesa, " per abitante nel\u00a02026 (" + pos + ")"]
+      : ["Spesa del municipio per abitante: ", spesa, " nel\u00a02026, " + pos]).title =
+      "Stanziamenti di spesa 2026 del municipio divisi per i residenti. Posizione fra i 15 municipi: 1° = spesa per abitante più alta.";
+    riga("p", "ic-riga", !progetti ? ["Nessun progetto PNRR o Giubileo 2025 collocato solo in questo municipio"]
+      : compatto ? [progetti, " PNRR e Giubileo 2025, ", b(euro(c.e)), senza]
+      : ["Progetti PNRR e Giubileo 2025 sul territorio: ", progetti, ", ", b(euro(c.e)), senza]);
+    var link = riga("a", "ic-link", ["Tutti i conti del Municipio " + c.r + " "]);
     link.href = MUNICIPI_CIFRE.sito.url + "/municipio/" + n + "/";
-    riga("info-cifre-link", ["Tutti i conti del Municipio " + c.r + " "]).appendChild(document.createElement("span")).textContent = "→";
-    link.lastChild.setAttribute("aria-hidden", "true");
+    link.target = "_blank"; link.rel = "noopener";
     link.title = MUNICIPI_CIFRE.sito.nome + ": i conti del Municipio " + c.r + ", in una nuova scheda";
-    var fonte = document.getElementById("info-cifre-fonte");
-    fonte.textContent = MUNICIPI_CIFRE.fonte;
-    fonte.title = MUNICIPI_CIFRE.dettaglio;
-    box.hidden = false;
+    link.appendChild(document.createElement("span")).textContent = "→";
+    link.lastChild.setAttribute("aria-hidden", "true");
+    riga("p", "ic-fonte", [MUNICIPI_CIFRE.fonte]).title = MUNICIPI_CIFRE.dettaglio;
+    return true;
   }
 
   // Scheda bassa e alta (telefono): la classe scheda-alta mostra i dettagli. La maniglia e'
@@ -3012,6 +3304,7 @@
       if (/^(3d\/)?via=/.test(h)) return "via";
       if (/^15=/.test(h)) return "15-minuti";
       if (/^3d\/municipio-/.test(h)) return "municipio";
+      if (/^ciclabili(=|$)/.test(h)) return "ciclabili";
       if (/^3d\/./.test(h) || (h && !/^(3d|copertura|presentazione)$/.test(h))) return "area";
       return "pagina";
     }
@@ -3225,6 +3518,8 @@
         '<div class="mr-cell"><div class="v">' + formattaSuperficie(st.superficie).replace(" km²", "") + '</div><div class="k">km²</div></div>' +
         '<div class="mr-cell"><div class="v">' + quota.toLocaleString("it-IT", { maximumFractionDigits: 1 }) + '%</div><div class="k">della città</div></div>' +
       '</div>';
+    var cifre = document.createElement("div"); cifre.className = "cifre-mun";
+    if (riempiCifreMunicipio(cifre, activeMunicipio, false)) rollupEl.appendChild(cifre);
     rollupEl.classList.add("visible");
   }
 
@@ -3456,6 +3751,8 @@
   }
 
   function mostraVia(v) {
+    // Come per le aree: la via si apre in Quartieri (prima, perche' vaiLente chiude la via aperta).
+    if (lente === "ciclabili") vaiLente("quartieri", { silenzioso: true });
     var gen = {};
     viaAttiva = { via: v, gen: gen };
     var prima = areaDiRiferimento(v);
@@ -3750,6 +4047,8 @@
   aboutBtn.addEventListener("click", apriAbout);
   var attDati = document.getElementById("att-dati");
   if (attDati) attDati.addEventListener("click", apriAbout);
+  var attDatiCicl = document.getElementById("att-dati-cicl");
+  if (attDatiCicl) attDatiCicl.addEventListener("click", apriAbout);
   document.getElementById("about-close").addEventListener("click", chiudiAbout);
   scrim.addEventListener("click", function (e) { if (e.target === scrim) chiudiAbout(); });
   trappolaTab(aboutPanel);
@@ -3922,19 +4221,29 @@
   // prepara_rete_pedonale.py) e rete per la bici negli stessi riquadri (rete-bici/, da
   // prepara_rete_bici.py), caricati solo attorno al punto; servizi dallo stesso
   // servizi/servizi.json del focus (caricaServizi), tutte le categorie del registro.
-  // Il calcolo gira nel browser, sulle strade vere: il punto si aggancia alla strada
-  // piu' vicina e da li' si cammina (o si pedala).
+  // Il calcolo gira nel browser, sulle strade vere, ed e' lo stesso del file della
+  // copertura (prepara_copertura_15_minuti.py), cosi' pulsante e pagina dei 15 minuti non
+  // si contraddicono mai: punto e servizi si agganciano a tutte le strade entro la piu'
+  // vicina piu' Q15_EXTRA metri (vale il tempo minore), i parchi e le ville col perimetro
+  // si misurano dal bordo (servizi/parchi-bordo.json), "entro 15 minuti" vuol dire fino
+  // alla soglia del modo compresa (a piedi 1.200 metri, SOGLIA_M dello script).
   // In bici la rete porta metri "equivalenti" a 15 km/h (i sampietrini costano di piu',
   // una pista meno) e, sui sensi unici, il costo del ritorno: contromano si va a piedi.
+  // La copertura e la pagina dei 15 minuti restano a piedi.
   // ====================================================================
-  var Q15_MIN = 15;                 // la soglia; oltre si cerca il piu' vicino fino a max minuti
+  var Q15_MIN = 15;                 // la soglia in minuti; oltre si cerca il piu' vicino fino a max minuti
+  var Q15_EXTRA = 30;               // metri oltre la strada piu' vicina: EXTRA_AGGANCIO dello script
+  var Q15_AGGANCIO = 300;           // metri dalla strada al massimo, per il punto e per i servizi: AGGANCIO_MAX
+  var Q15_MARGINE = 10;             // metri di tolleranza quando la linea d'aria scarta un servizio o un punto del bordo
+  // Piano locale dello script (LAT0 = 41,9): aggancio e lunghezze lungo l'arco al metro come nel file.
+  var Q15_KX = 111320 * Math.cos(41.9 * Math.PI / 180), Q15_KY = 110540;
   var Q15_RIGHE = 3;                // per tipo, le piu' vicine; le altre si contano
   // vel: metri (equivalenti) al minuto; aria: quanto un metro in linea d'aria puo' costare
   // al minimo (in bici una pista a 16 km/h costa meno di un metro a 15).
   var Q15_MODI = {
-    piedi: { vel: 80, max: 25, aria: 1, cartella: "rete", versione: "rete", come: "a piedi", titolo: "A piedi in 15 minuti",
+    piedi: { vel: 80, max: 25, soglia: 1200, aria: 1, cartella: "rete", versione: "rete", come: "a piedi", titolo: "A piedi in 15 minuti",
              fonti: "Percorsi a piedi sulla rete di OpenStreetMap, a 4,8 km/h, tempi indicativi." },
-    bici: { vel: 250, max: 20, aria: 15 / 16, cartella: "rete-bici", versione: "bici", come: "in bici", titolo: "In bici in 15 minuti",
+    bici: { vel: 250, max: 20, soglia: 3750, aria: 15 / 16, cartella: "rete-bici", versione: "bici", come: "in bici", titolo: "In bici in 15 minuti",
             ipotesi: "Circa 15 km/h, già in sella: piano nelle aree pedonali, più lenti sui sampietrini; contromano e sui marciapiedi bici a mano. Le salite non sono contate: tempi indicativi.",
             fonti: "Percorsi in bici sulla rete di OpenStreetMap: circa 15 km/h su strade e piste, meno sui sampietrini e sugli sterrati, 10 km/h nelle aree pedonali; contromano e sui marciapiedi a piedi, bici a mano. Le salite non sono contate: tempi indicativi." }
   };
@@ -3954,9 +4263,15 @@
   function q15Json(url) {
     return fetch(url).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
   }
-  function q15Metri(lat1, lon1, lat2, lon2) {
-    var x = (lon2 - lon1) * 111320 * Math.cos((lat1 + lat2) * Math.PI / 360), y = (lat2 - lat1) * 110540;
+  // Distanza nel piano locale dello script (in_metri): aggancio, lunghezze lungo l'arco, linea d'aria.
+  function q15MetriPiano(lat1, lon1, lat2, lon2) {
+    var x = (lon2 - lon1) * Q15_KX, y = (lat2 - lat1) * Q15_KY;
     return Math.sqrt(x * x + y * y);
+  }
+  // Sede che conta per "entro 15 minuti": attiva e, per i nidi, non chiusa per lavori (info.l),
+  // come _attiva nello script.
+  function q15Conta(s) {
+    return s.s === "attiva" && !(s.p && s.p.info && s.p.info.l === 1);
   }
 
   function q15CaricaBasi() {
@@ -3970,12 +4285,19 @@
       }).catch(function (e) { R.carica = null; throw e; });
     }
     if (!q15.basi) {
-      q15.basi = caricaServizi().then(function (ok) {
-        if (!ok) throw new Error("servizi non disponibili");
+      q15.basi = Promise.all([caricaServizi(), q15Json(conVersione("servizi/parchi-bordo.json", "servizi"))]).then(function (r) {
+        if (!r[0]) throw new Error("servizi non disponibili");
         // Stessi punti del focus: t = categoria del registro, s = stato (attiva/prevista).
         q15.servizi = serviziDati.filter(function (p) { return SERVIZI_PER_CHIAVE[p.props.categoria]; }).map(function (p) {
           return { t: p.props.categoria, n: p.props.nome, i: p.props.indirizzo, d: p.props.dettaglio,
                    s: p.props.prevista ? "prevista" : "attiva", lat: p.latlng.lat, lon: p.latlng.lng, p: p.props };
+        });
+        // Parchi e ville col perimetro (prepara_parchi_bordo.py): una voce per parco, coi punti
+        // del bordo ([nome, lat0, lon0, delta...] in interi da 1e-5 gradi, anelli di seguito).
+        r[1].p.forEach(function (riga) {
+          var la = riga[1], lo = riga[2], pts = [[la / 1e5, lo / 1e5]];
+          for (var i = 3; i + 1 < riga.length; i += 2) { la += riga[i]; lo += riga[i + 1]; pts.push([la / 1e5, lo / 1e5]); }
+          q15.servizi.push({ t: "parchi_e_aree_gioco", n: riga[0], pts: pts, s: "attiva", bordo: true, lat: pts[0][0], lon: pts[0][1] });
         });
       }).catch(function (e) { q15.basi = null; throw e; });
     }
@@ -4010,34 +4332,38 @@
     return out;
   }
 
-  // Lunghezze cumulate del tracciato, riscalate sulla lunghezza dell'arco.
+  // Lunghezze cumulate del tracciato (nel piano dello script), riscalate sulla lunghezza dell'arco.
   function q15Cumulate(ed) {
     if (ed.cum) return ed.cum;
     var c = [0];
-    for (var i = 1; i < ed.pts.length; i++) c.push(c[i - 1] + q15Metri(ed.pts[i - 1][0], ed.pts[i - 1][1], ed.pts[i][0], ed.pts[i][1]));
+    for (var i = 1; i < ed.pts.length; i++) c.push(c[i - 1] + q15MetriPiano(ed.pts[i - 1][0], ed.pts[i - 1][1], ed.pts[i][0], ed.pts[i][1]));
     var k = c[c.length - 1] ? ed.len / c[c.length - 1] : 1;
     ed.cum = c.map(function (v) { return v * k; });
     return ed.cum;
   }
-  // La strada piu' vicina a un punto: l'arco, quanti metri lungo l'arco, quanti metri per arrivarci.
-  function q15Aggancia(archi, lat, lon) {
-    var kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110540;
-    var best = null, bestD = Infinity;
+  // Tutte le strade entro la distanza della piu' vicina piu' extra metri, al massimo massimo
+  // metri: [{ed, s, d}] (arco, metri lungo l'arco, metri per arrivarci), una voce per arco nel
+  // suo punto piu' vicino, dalla piu' vicina; [] se non c'e' strada. Come Aggancio.tutti
+  // dello script: un punto accanto a un viadotto o a un sottopasso non resta legato a quello.
+  function q15AgganciaTutti(archi, lat, lon, extra, massimo) {
+    var kx = Q15_KX, ky = Q15_KY, per = [], d0 = Infinity;
     for (var i = 0; i < archi.length; i++) {
       var ed = archi[i], b = ed.box;
       var bx = lon < b[1] ? (b[1] - lon) * kx : (lon > b[3] ? (lon - b[3]) * kx : 0);
       var by = lat < b[0] ? (b[0] - lat) * ky : (lat > b[2] ? (lat - b[2]) * ky : 0);
-      if (bx * bx + by * by >= bestD * bestD) continue;
-      var cum = q15Cumulate(ed), p = ed.pts;
+      if (bx * bx + by * by > massimo * massimo) continue;
+      var cum = q15Cumulate(ed), p = ed.pts, bestD = Infinity, bestS = 0;
       for (var j = 1; j < p.length; j++) {
         var ax = (p[j - 1][1] - lon) * kx, ay = (p[j - 1][0] - lat) * ky;
         var dx = (p[j][1] - p[j - 1][1]) * kx, dy = (p[j][0] - p[j - 1][0]) * ky;
         var l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
         var qx = ax + t * dx, qy = ay + t * dy, d = Math.sqrt(qx * qx + qy * qy);
-        if (d < bestD) { bestD = d; best = { ed: ed, s: cum[j - 1] + t * (cum[j] - cum[j - 1]), d: d }; }
+        if (d < bestD) { bestD = d; bestS = cum[j - 1] + t * (cum[j] - cum[j - 1]); }
       }
+      if (bestD <= massimo) { per.push({ ed: ed, s: bestS, d: bestD }); if (bestD < d0) d0 = bestD; }
     }
-    return best;
+    var limite = Math.min(d0 + extra, massimo) + 1e-9;
+    return per.filter(function (ag) { return ag.d <= limite; }).sort(function (a, b) { return a.d - b.d; });
   }
 
   // Griglia di ~110 m sugli archi: l'aggancio guarda solo le celle attorno al punto.
@@ -4120,41 +4446,56 @@
 
   // Le posizioni lungo un arco sono in unita' di len (da a); il costo per tornare indietro
   // di x e' x * ba / len.
-  function q15Indietro(ed, x) { return ed.len ? x * ed.ba / ed.len : x; }
+  function q15Indietro(ed, x) { return (ed.ba === ed.len || !ed.len) ? x : x * ed.ba / ed.len; }
   function q15Calcola(ll, inquadra) {
     var gen = ++q15.gen, M = q15M(), V = M.vel;
+    delete q15Body.dataset.metri;
     q15MostraPannello(q15HtmlModo() + '<p class="q15-msg">Calcolo le strade che raggiungi ' + M.come + "…</p>");
     q15CaricaBasi().then(function (R) {
       return Promise.all(q15RiquadriAttorno(R, ll.lat, ll.lng, M.max * V + 500).map(function (k) { return q15Riquadro(R, M, k); }));
     }).then(function (liste) {
       if (gen !== q15.gen || !q15.attivo) return;
       var archi = [].concat.apply([], liste);
-      var start = archi.length ? q15Aggancia(archi, ll.lat, ll.lng) : null;
+      var partenze = archi.length ? q15AgganciaTutti(archi, ll.lat, ll.lng, Q15_EXTRA, Q15_AGGANCIO) : [];
       q15ReteLayer.clearLayers();
-      if (!start || start.d > 400) {
+      if (!partenze.length) {
         q15Risultati(ll, null);
+        q15ScriviMetri([]);
         return;
       }
-      var se = start.ed, limite = M.max * V, L15 = Q15_MIN * V;
-      var dist = q15Distanze(archi, [[se.a, start.d + q15Indietro(se, start.s)], [se.b, start.d + se.len - start.s]], limite);
+      var limite = M.max * V, L15 = M.soglia;
+      // Ogni strada agganciata e' una partenza, da entrambi gli incroci (pesi minimi di 1 mm
+      // come la super-sorgente dello script); partenzeSu tiene il caso dello stesso arco.
+      // Verso a si va all'indietro lungo l'arco: in bici, sui sensi unici, costa di piu' (q15Indietro).
+      var sorgenti = [], partenzeSu = new Map();
+      partenze.forEach(function (st) {
+        sorgenti.push([st.ed.a, Math.max(st.d + q15Indietro(st.ed, st.s), 1e-3)], [st.ed.b, Math.max(st.d + st.ed.len - st.s, 1e-3)]);
+        if (!partenzeSu.has(st.ed)) partenzeSu.set(st.ed, []);
+        partenzeSu.get(st.ed).push(st);
+      });
+      var dist = q15Distanze(archi, sorgenti, limite);
+      // Metri dal punto a un aggancio {ed, s, d}: da uno dei due incroci o, se il punto si
+      // aggancia allo stesso arco, dritti lungo l'arco (tempo_cella dello script, girato).
       function tempoArco(ag) {
         var ed = ag.ed, da = dist.has(ed.a) ? dist.get(ed.a) : Infinity, db = dist.has(ed.b) ? dist.get(ed.b) : Infinity;
-        var t = Math.min(da + ag.s, db + q15Indietro(ed, ed.len - ag.s));
-        if (ed === se) t = Math.min(t, start.d + (ag.s >= start.s ? ag.s - start.s : q15Indietro(ed, start.s - ag.s)));
-        return t + ag.d;
+        var t = Math.min(da + ag.s, db + q15Indietro(ed, ed.len - ag.s)) + ag.d;
+        (partenzeSu.get(ed) || []).forEach(function (st) {
+          t = Math.min(t, st.d + (ag.s >= st.s ? ag.s - st.s : q15Indietro(ed, st.s - ag.s)) + ag.d);
+        });
+        return t;
       }
 
       // Le strade entro 15 minuti, tagliate dove il cammino finisce.
       var linee = [];
       archi.forEach(function (ed) {
         var da = dist.has(ed.a) ? dist.get(ed.a) : Infinity, db = dist.has(ed.b) ? dist.get(ed.b) : Infinity;
-        // x2 e' un costo da b: in posizione lungo l'arco vale x2 * len / ba.
-        var k = ed.ba ? ed.len / ed.ba : 1;
+        // x2 e' un costo da b: in posizione lungo l'arco vale x2 * len / ba (a piedi k = 1).
+        var k = (ed.ba === ed.len || !ed.ba) ? 1 : ed.len / ed.ba;
         var x1 = Math.max(0, L15 - da), x2 = Math.max(0, L15 - db) * k;
-        if (ed === se) {
-          var r = L15 - start.d;
-          if (r > 0) linee.push(q15Tratto(ed, Math.max(0, start.s - r * k), Math.min(ed.len, start.s + r)));
-        }
+        (partenzeSu.get(ed) || []).forEach(function (st) {
+          var r = L15 - st.d;
+          if (r > 0) linee.push(q15Tratto(ed, Math.max(0, st.s - r * k), Math.min(ed.len, st.s + r)));
+        });
         if (!x1 && !x2) return;
         if (x1 + x2 >= ed.len) linee.push(ed.pts);
         else {
@@ -4169,34 +4510,80 @@
       // Il cammino non e' mai piu' corto della linea d'aria: si aggancia alla rete solo
       // cio' che puo' stare entro 15 minuti; per le categorie senza niente entro 15 si
       // cerca la piu' vicina in ordine di linea d'aria, fermandosi appena la linea d'aria
-      // supera il miglior cammino trovato. Stesso risultato, molti meno agganci.
+      // supera il miglior cammino trovato. Stesso risultato, molti meno agganci. Q15_MARGINE
+      // copre la differenza fra la linea d'aria nel piano e le lunghezze della rete.
+      // La griglia ha celle di 0,001 gradi (83 m di longitudine): 4 celle coprono i 300 m.
       var vicinoA = q15Griglia(archi);
-      function minutiDi(x) {
-        var ag = q15Aggancia(vicinoA(x.s.lat, x.s.lon, 3), x.s.lat, x.s.lon);
-        if (!ag || ag.d >= 300) return Infinity;
-        return tempoArco(ag);
+      function metriPunto(lat, lon) {
+        var m = Infinity;
+        q15AgganciaTutti(vicinoA(lat, lon, 4), lat, lon, Q15_EXTRA, Q15_AGGANCIO).forEach(function (ag) {
+          var t = tempoArco(ag);
+          if (t < m) m = t;
+        });
+        return m;
       }
-      var trovati = q15.servizi.map(function (s) { return { s: s, minuti: null, linea: q15Metri(ll.lat, ll.lng, s.lat, s.lon) }; });
+      // Un parco col perimetro vale il suo punto del bordo piu' vicino a piedi: i punti in
+      // ordine di linea d'aria, scartati appena la linea d'aria supera il migliore trovato.
+      function metriDi(x) {
+        if (!x.s.bordo) return metriPunto(x.s.lat, x.s.lon);
+        var ordine = x.lineaPunti.map(function (l, i) { return [l, i]; }).sort(function (a, b) { return a[0] - b[0]; });
+        var meglio = Infinity;
+        for (var i = 0; i < ordine.length && ordine[i][0] * M.aria <= meglio + Q15_MARGINE; i++) {
+          var p = x.s.pts[ordine[i][1]], m = metriPunto(p[0], p[1]);
+          if (m < meglio) { meglio = m; x.lat = p[0]; x.lon = p[1]; }
+        }
+        return meglio;
+      }
+      // metri: il cammino vero, che decide entro/oltre (<= M.soglia); minuti: quelli
+      // mostrati, per eccesso, cosi' 1.201 m a piedi non si legge mai "15 minuti".
+      function misura(x) {
+        var m = metriDi(x);
+        if (m <= limite) { x.metri = m; x.minuti = Math.max(1, Math.ceil(m / V)); }
+        return m;
+      }
+      var trovati = q15.servizi.map(function (s) {
+        var x = { s: s, minuti: null, metri: null, lat: s.lat, lon: s.lon };
+        if (s.bordo) {
+          x.lineaPunti = s.pts.map(function (p) { return q15MetriPiano(ll.lat, ll.lng, p[0], p[1]); });
+          x.linea = Infinity;
+          x.lineaPunti.forEach(function (l, i) { if (l < x.linea) { x.linea = l; x.lat = s.pts[i][0]; x.lon = s.pts[i][1]; } });
+        } else x.linea = q15MetriPiano(ll.lat, ll.lng, s.lat, s.lon);
+        return x;
+      });
       var conEntro = {};
       trovati.forEach(function (x) {
-        if (x.linea * M.aria > L15) return;
-        var m = minutiDi(x);
-        if (m <= limite) {
-          x.minuti = Math.max(1, Math.round(m / V));
-          if (x.minuti <= Q15_MIN && x.s.s === "attiva") conEntro[x.s.t] = true;
-        }
+        if (x.linea * M.aria > L15 + Q15_MARGINE) return;
+        if (misura(x) <= L15 && q15Conta(x.s)) conEntro[x.s.t] = true;
       });
       SERVIZI_CATEGORIE.forEach(function (cat) {
         if (conEntro[cat.chiave] || cat.maiIlPiuVicino) return;
-        var oltre = trovati.filter(function (x) { return x.s.t === cat.chiave && x.s.s === "attiva" && x.linea * M.aria > L15 && x.linea * M.aria <= limite; })
-          .sort(function (a, b) { return a.linea - b.linea; });
         var meglio = Infinity;
-        for (var i = 0; i < oltre.length && oltre[i].linea * M.aria <= meglio; i++) {
-          var m = minutiDi(oltre[i]);
-          if (m <= limite) { oltre[i].minuti = Math.max(1, Math.round(m / V)); if (m < meglio) meglio = m; }
+        trovati.forEach(function (x) { if (x.s.t === cat.chiave && x.metri !== null && q15Conta(x.s) && x.metri < meglio) meglio = x.metri; });
+        var oltre = trovati.filter(function (x) { return x.s.t === cat.chiave && q15Conta(x.s) && x.linea * M.aria > L15 + Q15_MARGINE && x.linea * M.aria <= limite; })
+          .sort(function (a, b) { return a.linea - b.linea; });
+        for (var i = 0; i < oltre.length && oltre[i].linea * M.aria <= meglio + Q15_MARGINE; i++) {
+          var m = misura(oltre[i]);
+          if (m < meglio) meglio = m;
         }
       });
+      // Un parco col perimetro e un punto parco con lo stesso nome sono lo stesso posto: si
+      // mostra una volta sola, col tempo minore ("Parco" e' il nome dei parchi senza nome).
+      var parchiPerNome = {};
+      trovati.forEach(function (x) {
+        if (x.s.t !== "parchi_e_aree_gioco") return;
+        var k = String(x.s.n || "").toLowerCase().replace(/\s+/g, " ").trim();
+        if (k && k !== "parco") (parchiPerNome[k] = parchiPerNome[k] || []).push(x);
+      });
+      Object.keys(parchiPerNome).forEach(function (k) {
+        var g = parchiPerNome[k];
+        if (g.length < 2 || !g.some(function (x) { return x.s.bordo; })) return;
+        var tieni = g.slice().sort(function (a, b) {
+          return (a.metri === null ? Infinity : a.metri) - (b.metri === null ? Infinity : b.metri) || a.linea - b.linea;
+        })[0];
+        g.forEach(function (x) { if (x !== tieni) x.doppio = true; });
+      });
       q15Risultati(ll, trovati);
+      q15ScriviMetri(trovati);
       if (inquadra) {
         try {
           var o = suMobile() ? { paddingTopLeft: [16, 70], paddingBottomRight: [16, Math.min(q15Panel.offsetHeight, window.innerHeight * 0.5) + 16] }
@@ -4209,6 +4596,27 @@
       if (gen !== q15.gen) return;
       q15MostraPannello(q15HtmlModo() + '<p class="q15-msg">I dati per il calcolo ' + M.come + " non si sono caricati. Riprova più tardi.</p>");
     });
+  }
+
+  // I metri minimi per categoria del file della copertura, in #q15-body[data-metri] dopo
+  // ogni calcolo (li legge test_parita_15_minuti.py). Chiavi del file -> categorie della mappa:
+  // nido, infanzia, primaria, media, farmacie -> le categorie omonime; salute -> casa_comunita
+  // e pronto_soccorso (non gli specialistici ne' i pediatrici); parchi -> parchi_e_aree_gioco,
+  // punti e bordo. Solo le sedi che contano (q15Conta); metri interi per eccesso come nel
+  // file; null = niente entro i 25 minuti del calcolo (o nessuna strada vicina al punto).
+  var Q15_CATEGORIE_FILE = { nido: "nido", infanzia: "infanzia", primaria: "primaria", media: "media", farmacie: "farmacie",
+                             casa_comunita: "salute", pronto_soccorso: "salute", parchi_e_aree_gioco: "parchi" };
+  function q15ScriviMetri(trovati) {
+    // solo a piedi: il file della copertura e il test di parita' sono a piedi
+    if (q15.modo !== "piedi") { delete q15Body.dataset.metri; return; }
+    var out = { nido: null, infanzia: null, primaria: null, media: null, farmacie: null, salute: null, parchi: null };
+    trovati.forEach(function (x) {
+      var k = Q15_CATEGORIE_FILE[x.s.t];
+      if (!k || x.metri === null || !q15Conta(x.s)) return;
+      var m = Math.ceil(x.metri);
+      if (out[k] === null || m < out[k]) out[k] = m;
+    });
+    q15Body.dataset.metri = JSON.stringify(out);
   }
 
   function q15Minuti(m) { return m + (m === 1 ? " minuto" : " minuti"); }
@@ -4253,13 +4661,18 @@
     // piu' vicina oltre. Sulla mappa: quelle elencate, coi marker e le caselle del focus.
     var vicini = [], conteEntro = {}, perGruppo = {};
     SERVIZI_CATEGORIE.forEach(function (cat) {
-      var tutti = trovati.filter(function (x) { return x.s.t === cat.chiave; });
+      // doppio: parco gia' mostrato con lo stesso nome (q15Calcola). Entro/oltre sui metri.
+      var tutti = trovati.filter(function (x) { return x.s.t === cat.chiave && !x.doppio; });
       if (!tutti.length) return;
-      var attivi = tutti.filter(function (x) { return x.s.s === "attiva"; });
-      var entro = attivi.filter(function (x) { return x.minuti !== null && x.minuti <= Q15_MIN; }).sort(function (a, b) { return a.minuti - b.minuti; });
-      var previsti = tutti.filter(function (x) { return x.s.s !== "attiva" && x.minuti !== null && x.minuti <= Q15_MIN; });
+      var vicino = function (x) { return x.metri !== null && x.metri <= M.soglia; };
+      var perMetri = function (a, b) { return a.metri - b.metri; };
+      var attivi = tutti.filter(function (x) { return q15Conta(x.s); });
+      var entro = attivi.filter(vicino).sort(perMetri);
+      var previsti = tutti.filter(function (x) { return x.s.s !== "attiva" && vicino(x); });
+      // nidi chiusi per lavori: in elenco a parte, non contano fra quelli raggiungibili
+      var chiusi = tutti.filter(function (x) { return x.s.s === "attiva" && !q15Conta(x.s) && vicino(x); });
       if (cat.maiIlPiuVicino && !entro.length) return;
-      entro.concat(previsti).forEach(function (x) { vicini.push(x); });
+      entro.concat(previsti, chiusi).forEach(function (x) { vicini.push(x); });
       if (entro.length) conteEntro[cat.chiave] = entro.length;
       var f = cat.genere === "f", sez = "";
       sez += '<section class="q15-sez" data-categoria="' + cat.chiave + '"><div class="q15-sez-t">' + q15Icona(cat.chiave) +
@@ -4270,7 +4683,7 @@
         var altri = entro.length - Q15_RIGHE;
         if (altri > 0) sez += '<p class="q15-altre">e ' + altri + " " + (altri === 1 ? (f ? "altra" : "altro") : (f ? "altre" : "altri")) + " in circa 15 minuti</p>";
       } else {
-        var piuVicina = attivi.filter(function (x) { return x.minuti !== null; }).sort(function (a, b) { return a.minuti - b.minuti; })[0];
+        var piuVicina = attivi.filter(function (x) { return x.metri !== null; }).sort(perMetri)[0];
         if (piuVicina) {
           vicini.push(piuVicina);
           sez += '<p class="q15-manca">' + nessuno + " in circa 15 minuti. " + ilPiu + " è <b>" + escapeHtml(piuVicina.s.n) + "</b>, a " + q15Minuti(piuVicina.minuti) + ".</p>";
@@ -4282,6 +4695,7 @@
         }
       }
       if (previsti.length) sez += '<ul class="q15-prev">' + previsti.map(function (x) { return q15Riga(x, statoServizio({ prevista: true, info: x.s.p && x.s.p.info })); }).join("") + "</ul>";
+      if (chiusi.length) sez += '<ul class="q15-prev">' + chiusi.map(function (x) { return q15Riga(x, "chiuso per lavori"); }).join("") + "</ul>";
       (perGruppo[cat.gruppo] = perGruppo[cat.gruppo] || []).push(sez + "</section>");
     });
     // Gruppi comprimibili: aperti su desktop, su telefono solo il primo. Subito si
@@ -4304,7 +4718,7 @@
       // i props completi del servizio (la scheda ne legge indirizzo, area, info), piu' i minuti
       var props = { categoria: x.s.t, nome: x.s.n, prevista: x.s.s !== "attiva", minuti: x.minuti, come: M.come };
       if (x.s.p) Object.keys(x.s.p).forEach(function (k) { if (!(k in props)) props[k] = x.s.p[k]; });
-      return { props: props, latlng: L.latLng(x.s.lat, x.s.lon) };
+      return { props: props, latlng: L.latLng(x.lat, x.lon) };   // parchi col bordo: il punto del bordo piu' vicino
     });
     setTimeout(function () { if (gen === q15.gen && q15.attivo) mostraServiziQuindici(lista, conteEntro); }, 0);
   }
@@ -4358,7 +4772,8 @@
   }
 
   // ripristino: riaccesa dal codice (link #15=, avanti e indietro, ritorno dalla 3D), non
-  // dalla persona: le statistiche contano solo l'accensione vera, una per volta.
+  // dalla persona: le statistiche contano solo l'accensione vera, una per volta. Con "3d"
+  // (ritorno dalla 3D) le piste restano come le ha lasciate la 3D: il passaggio non le cambia.
   function q15Attiva(silenzioso, ripristino) {
     if (!q15.attivo && !ripristino) traccia("15-minuti", { modo: q15.modo });
     // Il buio dell'ingresso coprirebbe l'alone dei 15 minuti: si spegne (la selezione
@@ -4366,6 +4781,8 @@
     // 15 minuti accesi il focus non tocca piu' i servizi.
     if (selectedLayer || activeMunicipio) rimuoviIngresso(); else aggiornaServiziFocus(null);
     q15.attivo = true;
+    // il calcolo e' della lente 15 minuti: il selettore la segue (l'area da cui parte resta)
+    if (lente !== "15") lenteSegna("15");
     document.body.classList.add("q15-on");
     q15Btn.setAttribute("aria-pressed", "true");
     // Desktop: il pannello Servizi parte chiuso (aperto, coi 15 minuti copriva quasi tutta
@@ -4380,7 +4797,7 @@
       // su telefono la scheda resta scelta ma nascosta (body.q15-on): torna alla chiusura
       q15MostraPannello(q15HtmlScegli());
     }
-    if (q15.modo === "bici" && VERSIONI.ciclabili) ciclabiliAccendi(true);
+    if (q15.modo === "bici" && VERSIONI.ciclabili && ripristino !== "3d") ciclabiliAccendi(true);
   }
   function q15HtmlScegli() {
     var M = q15M();
@@ -4391,7 +4808,8 @@
   function q15ImpostaModo(modo) {
     if (!Q15_MODI[modo] || modo === q15.modo || (modo === "bici" && !VERSIONI.bici)) return;
     q15.modo = modo;
-    traccia("15-minuti", { modo: modo });
+    // il cambio di modo ha il suo evento: "15-minuti" conta solo l'accensione, una per volta
+    traccia("15-minuti-modo", { modo: modo });
     if (modo === "bici" && VERSIONI.ciclabili) ciclabiliAccendi(true);
     if (q15.attivo && q15.marker) q15Piazza(q15.marker.getLatLng(), true);
     else if (q15.attivo) q15MostraPannello(q15HtmlScegli());
@@ -4417,9 +4835,9 @@
     }
     // l'indirizzo torna quello dell'area (o della via) ancora aperta: Condividi e il
     // ricarico la ritrovano; senza area, la home
-    if (history.replaceState && /^#15=/.test(location.hash)) {
+    if (history.replaceState && /^#15=/.test(location.hash) && !lenteChiudendo) {
       var h15 = selectedEntry ? "#" + (viaAttiva ? "via=" + encodeURIComponent(viaAttiva.via.nome) : encodeURIComponent(selectedEntry.feature.properties.codice || "")) : "";
-      history.replaceState(null, "", h15 && h15 !== "#" ? h15 : location.pathname + location.search);
+      history.replaceState(null, "", h15 && h15 !== "#" ? h15 : (hashLente() || location.pathname + location.search));
     }
   }
   q15Btn.addEventListener("click", function () {
@@ -4513,34 +4931,64 @@
   map.on("click", function (ev) {
     if (q15.attivo) q15Piazza(ev.latlng, true);
     // I poligoni gestiscono il loro tocco prima che risalga alla mappa.
-    else if (ev.sourceTarget === map) tornaDaFuoriFocus(ev.latlng);
+    // Nella lente Ciclabili il tocco sullo sfondo apre o chiude la scheda di una pista:
+    // la selezione resta dov'e'.
+    else if (ev.sourceTarget === map && lente !== "ciclabili") tornaDaFuoriFocus(ev.latlng);
   });
   registraStrato(50, function () { return q15.attivo && !tourAttivo(); }, function () { q15Disattiva(); });
 
   // ====================================================================
-  // Piste ciclabili (ciclabili/ciclabili.json, da prepara_rete_bici.py): piste separate
+  // Piste ciclabili (piste/ciclabili.json, da prepara_rete_bici.py): piste separate
   // a tratto pieno, corsie sulla strada tratteggiate. Si accendono dalla legenda (o dal
   // foglio Livelli su telefono) e da sole quando si sceglie la bici nei 15 minuti.
   // ====================================================================
   var CICL_COLORE = "#1E7A45";
-  var cicl = { acceso: false, dati: null, layer: null };
+  // In 3D le piste stanno solo sul tetto della tessera d'area: a Roma e nel municipio, accese,
+  // la legenda (e il foglio Livelli) lo dice con questo testo, l'unico.
+  var CICL_AVVISO_3D = "Apri un'area per vedere le piste";
+  // g: i dati pronti ([lat, lon], per Leaflet); per3d: gli stessi in [lon, lat], per la 3D
+  var cicl = { acceso: false, dati: null, layer: null, g: null, per3d: null };
   map.createPane("ciclabiliPane");
-  map.getPane("ciclabiliPane").style.zIndex = 425;   // sopra i confini dell'area, sotto i 15 minuti
+  map.getPane("ciclabiliPane").style.zIndex = 435;   // sopra l'alone dei 15 minuti (430), sotto i servizi (440)
   map.getPane("ciclabiliPane").style.pointerEvents = "none";
   var ciclRenderer = L.canvas({ pane: "ciclabiliPane", padding: 0.3 });
   var chkCiclabili = document.getElementById("chk-ciclabili");
   document.getElementById("lt-ciclabili").hidden = !VERSIONI.ciclabili;
   document.getElementById("lt-ciclabili-chiave").hidden = !VERSIONI.ciclabili;
+  var ciclVaiEl = document.getElementById("lt-ciclabili-vai");
+  ciclVaiEl.hidden = !VERSIONI.ciclabili || !VERSIONI.biciplan;
+  // su desktop, in 3D, la legenda resta sopra la mappa con le sole piste (aggancio.css)
+  legendEl.classList.toggle("con-ciclabili", !!VERSIONI.ciclabili);
+  var ciclAvvisoEl = document.getElementById("lt-ciclabili-avviso");
+  ciclAvvisoEl.textContent = CICL_AVVISO_3D;
+  // senzaTetto: la 3D e' aperta e nessuna area e' aperta (lo tiene aggancio.js)
+  var ciclSenzaTetto = false;
+  function ciclabiliAvviso() { ciclAvvisoEl.hidden = !(cicl.acceso && ciclSenzaTetto); }
+  // Le piste per la 3D (Vista3D.apri e Vista3D.ciclabili): null se spente o non ancora arrivate.
+  function ciclabiliPer3D() {
+    if (!cicl.acceso || !cicl.g) return null;
+    if (!cicl.per3d) {
+      var lonLat = function (l) { return l.map(function (q) { return [q[1], q[0]]; }); };
+      cicl.per3d = { piste: cicl.g.piste.map(lonLat), corsie: cicl.g.corsie.map(lonLat) };
+    }
+    return cicl.per3d;
+  }
+  // Lo stato cambiato o i dati arrivati: la 3D aperta si aggiorna (aggancio.js la riassegna).
+  var ciclabiliA3D = function () {};
+  // Una linea dal formato piatto del build (comprimi): primo punto lat, lon in 1e-5 gradi,
+  // poi le differenze. La usano le piste di Quartieri e la lente Ciclabili (biciplan.json).
+  function lineaPiatta(f) {
+    var la = f[0], lo = f[1], pts = [[la / 1e5, lo / 1e5]];
+    for (var i = 2; i < f.length; i += 2) { la += f[i]; lo += f[i + 1]; pts.push([la / 1e5, lo / 1e5]); }
+    return pts;
+  }
   function ciclabiliCarica() {
     if (!cicl.dati) {
-      cicl.dati = q15Json(conVersione("ciclabili/ciclabili.json", "ciclabili")).then(function (d) {
+      cicl.dati = q15Json(conVersione("piste/ciclabili.json", "ciclabili")).then(function (d) {
         var piste = [], corsie = [];
-        d.l.forEach(function (r) {
-          var f = r[1], la = f[0], lo = f[1], pts = [[la / 1e5, lo / 1e5]];
-          for (var i = 2; i < f.length; i += 2) { la += f[i]; lo += f[i + 1]; pts.push([la / 1e5, lo / 1e5]); }
-          (r[0] === 1 ? corsie : piste).push(pts);
-        });
-        return { piste: piste, corsie: corsie };
+        d.l.forEach(function (r) { (r[0] === 1 ? corsie : piste).push(lineaPiatta(r[1])); });
+        cicl.g = { piste: piste, corsie: corsie };
+        return cicl.g;
       }).catch(function (e) { cicl.dati = null; throw e; });
     }
     return cicl.dati;
@@ -4552,9 +5000,11 @@
     cicl.acceso = si;
     chkCiclabili.checked = si;
     [].forEach.call(document.querySelectorAll(".chk-piste"), function (c) { c.checked = si; });
-    if (!si) { if (cicl.layer) map.removeLayer(cicl.layer); return; }
+    ciclabiliAvviso();
+    if (!si) { if (cicl.layer) map.removeLayer(cicl.layer); ciclabiliA3D(); return; }
     ciclabiliCarica().then(function (g) {
-      if (!cicl.acceso) return;
+      // nella lente Ciclabili le fatte le disegna la lente (le piste tornano uscendo)
+      if (!cicl.acceso || lente === "ciclabili") return;
       if (!cicl.layer) {
         var o = { renderer: ciclRenderer, interactive: false, lineCap: "round", lineJoin: "round" };
         cicl.layer = L.layerGroup([
@@ -4564,27 +5014,1232 @@
         ]);
       }
       cicl.layer.addTo(map);
+      ciclabiliA3D();
     }).catch(function () {
-      avviso("Le piste ciclabili non si sono caricate. Riprova più tardi.");
+      avviso(BP_AVVISO);
       ciclabiliAccendi(false);
     });
   }
   chkCiclabili.addEventListener("change", function () { ciclabiliAccendi(chkCiclabili.checked, true); });
 
   // ====================================================================
-  // Prima vista: dove i servizi essenziali NON sono a 15 minuti a piedi.
+  // Lenti: cosa mostra la 2D, una per volta, dal selettore #lenti.
+  //   quartieri: la mappa delle aree (schede, servizi, piste della legenda, 3D), senza esagoni;
+  //   15:        gli esagoni della copertura con la loro legenda e il calcolo dal punto (#15=);
+  //   ciclabili: la lente delle piste, agganciata con registraLente (vuota finche' non c'e').
+  // Indirizzo: Quartieri senza hash, #copertura, #ciclabili (apriDaHash). All'apertura
+  // Quartieri. Il calcolo dei 15 minuti, da dovunque parta, porta la lente su 15 minuti
+  // (lenteSegna in q15Attiva, senza chiudere l'area da cui parte). La 3D e' una vista di
+  // Quartieri: aprendola la lente torna Quartieri; da li' 15 minuti e Ciclabili tornano in 2D.
+  // Con la guida o la presentazione i tasti sono inerti.
+  // Contratto per le lenti che arrivano dopo:
+  //   vaiLente(nome, { daHash, silenzioso }): cambio voluto. Se la lente cambia chiude scheda
+  //     d'area, calcolo dei 15 minuti, scheda del servizio e fogli aperti; scrive l'hash (non
+  //     con daHash); conta "lente" nelle statistiche (non con daHash ne' silenzioso).
+  //   registraLente(nome, accendi, spegni): agganci chiamati entrando e uscendo dalla lente
+  //     (accendi subito, se la lente e' gia' accesa quando ci si aggancia).
+  // ====================================================================
+  var lente = "quartieri";
+  var LENTI_HASH = { quartieri: "", "15": "copertura", ciclabili: "ciclabili" };
+  var agganciLente = {};
+  var lentiEl = document.getElementById("lenti");
+  // Senza le piste del Biciplan costruite (VERSIONI.biciplan vuoto) la lente Ciclabili non si offre.
+  if (!VERSIONI.biciplan) lentiEl.querySelector('button[data-lente="ciclabili"]').hidden = true;
+  // Vero mentre vaiLente chiude scheda e calcolo: deseleziona e q15Disattiva non riscrivono
+  // l'hash (lo scrive vaiLente alla fine; con daHash resta quello del link).
+  var lenteChiudendo = false;
+  document.body.dataset.lente = lente;
+  function registraLente(nome, accendi, spegni) {
+    (agganciLente[nome] = agganciLente[nome] || []).push({ accendi: accendi, spegni: spegni });
+    if (lente === nome && accendi) { try { accendi(); } catch (e) { if (window.console) console.error(e); } }
+  }
+  // L'hash della lente accesa (con il #), "" per Quartieri.
+  function hashLente() { return LENTI_HASH[lente] ? "#" + LENTI_HASH[lente] : ""; }
+  // Stato, tasti e agganci, senza chiudere nulla ne' toccare l'hash.
+  function lenteSegna(nome) {
+    var prima = lente;
+    lente = nome;
+    document.body.dataset.lente = nome;
+    [].forEach.call(lentiEl.querySelectorAll("button[data-lente]"), function (b) {
+      b.setAttribute("aria-pressed", String(b.getAttribute("data-lente") === nome));
+    });
+    if (prima !== nome) {
+      (agganciLente[prima] || []).forEach(function (a) { if (a.spegni) { try { a.spegni(); } catch (e) { if (window.console) console.error(e); } } });
+      (agganciLente[nome] || []).forEach(function (a) { if (a.accendi) { try { a.accendi(); } catch (e) { if (window.console) console.error(e); } } });
+    }
+    if (typeof cop !== "undefined" && cop) copAggiorna();
+  }
+  function vaiLente(nome, opz) {
+    opz = opz || {};
+    if (!LENTI_HASH.hasOwnProperty(nome)) return;
+    var persona = !opz.daHash && !opz.silenzioso;
+    if (persona && (tourAttivo() || presentazioneOn)) return;
+    // La 3D e' Quartieri: 15 minuti e Ciclabili si aprono in 2D, a 3D chiusa.
+    if (document.body.classList.contains("vista-3d-on")) {
+      if (nome === "quartieri" || !guida3D) return;
+      guida3D.torna2D(function () { vaiLente(nome, opz); });
+      return;
+    }
+    // La lente gia' accesa non cambia nulla, nemmeno l'hash: un'area, una via o un #15= aperti
+    // restano l'indirizzo da condividere.
+    if (nome === lente) return;
+    lenteChiudendo = true;
+    try {
+      // all'avvio (hash) scheda del servizio e pannello Servizi non sono ancora nati: niente da chiudere
+      if (q15.attivo) q15Disattiva();
+      if (typeof schedaSrv !== "undefined" && schedaSrv && schedaSrv.aperta) chiudiSchedaServizio();
+      if (selectedEntry) deseleziona(); else if (viaAttiva) pulisciVia();
+      chiudiLivelli();
+      if (typeof serviziPanelEl !== "undefined" && serviziPanelEl) chiudiFoglioServizi();
+      chiudiDrawer();
+    } finally { lenteChiudendo = false; }
+    lenteSegna(nome);
+    if (persona) traccia("lente", { nome: nome });
+    if (!opz.daHash && history.replaceState) {
+      var h = hashLente();
+      if (location.hash !== h) history.replaceState(null, "", h || location.pathname + location.search);
+    }
+  }
+  // Dalla legenda di Quartieri: un gesto di una persona, quindi vaiLente conta "lente" una volta.
+  // Il tasto sparisce con la legenda: il fuoco passa alla prima casella degli strati.
+  ciclVaiEl.addEventListener("click", function () {
+    vaiLente("ciclabili");
+    if (lente === "ciclabili") focalizzaPoi(document.querySelector("#lente-ciclabili input[data-strato]"));
+  });
+  lentiEl.addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest("button[data-lente]");
+    if (!b || b.disabled) return;
+    vaiLente(b.getAttribute("data-lente"));
+  });
+  // Tasti inerti con la guida o la presentazione; la 3D che si apre riporta la lente su
+  // Quartieri (i 15 minuti accesi li chiude e li ritrova la 3D stessa, al ritorno).
+  (function () {
+    function aggiorna() {
+      var b = document.body, inerte = b.classList.contains("tour-on") || b.classList.contains("presentazione-on");
+      [].forEach.call(lentiEl.querySelectorAll("button[data-lente]"), function (x) { if (x.disabled !== inerte) x.disabled = inerte; });
+      if (b.classList.contains("vista-3d-on") && lente !== "quartieri") lenteSegna("quartieri");
+    }
+    new MutationObserver(aggiorna).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    aggiorna();
+  })();
+
+  // ====================================================================
+  // Lente Ciclabili: le piste fatte (OpenStreetMap, piste/ciclabili.json), in corso e previste
+  // (Biciplan di Roma Servizi per la Mobilita', piste/biciplan.json, gruppi g dopo la regola 2)
+  // e l'alone del GRAB. I dati si chiedono solo all'apertura della lente (bpCarica). Mappa
+  // pulita: classe body.lente-ciclabili (CSS: aree, nomi, servizi spenti, tasselli in grigio),
+  // resta il confine del comune. Se biciplan.json non arriva: avviso e ritorno a Quartieri.
+  // Contratto per i task che seguono (scheda, GRAB, ricerca, timeline, telefono):
+  //   bp.dati       biciplan.json com'e' arrivato; bp.perId[OBJECTID] = tratta del file, con in
+  //                 piu' ll (linee [lat, lon]) e linea (la polilinea toccabile, linea.tratta).
+  //   bp.strati     layerGroup: fatte (OSM: alone, piste, corsie tratteggiate), fatteTocco (le
+  //                 tratte del gruppo 0, invisibili ma toccabili), corso, previste, grab (alone
+  //                 per lotto, anche in bp.lotti[n]).
+  //   bp.acceso     caselle della legenda; si rimettono come all'apertura a ogni ingresso.
+  //   bp.km         km in legenda (numeri, non arrotondati).
+  //   bp.rend       renderer: confine, grab, linee (tolerance 7, il solo che si tocca), anno, sel.
+  //   bp.tocco      null; se e' una funzione, un tocco su una tratta chiama bp.tocco(tratta, ev).
+  //   bp.anno       "oggi" o l'anno della timeline (Task 7): fuori da Oggi la mappa mostra solo
+  //                 lo strato dell'anno (pane bpAnno) e nessuno degli strati di oggi.
+  //   bpAggiornaStrati()  rimette in mappa gli strati accesi, nell'ordine di disegno.
+  // Pane (sotto la selezione): bpConfine 403, bpGrab 406, bpLinee 410, bpAnno 412, bpSel 455.
+  // ====================================================================
+  var BP_COLORE = { fatte: CICL_COLORE, corso: "#E07B00", previste: "#4F6A8F", grab: "#6A3FA0" };
+  var BP_AVVISO = "Le piste ciclabili non si sono caricate. Riprova più tardi";
+  var BP_ACCESO = { fatte: true, corso: true, previste: false, grab: true };
+  var bp = {
+    dati: null, perId: {}, km: null, lotti: {}, confine: null, pronto: false, promessa: null, tocco: null, anno: "oggi",
+    strati: { fatte: L.layerGroup(), fatteTocco: L.layerGroup(), corso: L.layerGroup(), previste: L.layerGroup(), grab: L.layerGroup() },
+    acceso: L.extend({}, BP_ACCESO),
+    rend: {}
+  };
+  // pointerEvents: solo bpLinee riceve i tocchi (e fuori dalla lente i pane non si vedono, CSS)
+  [["bpConfinePane", 403, "none"], ["bpGrabPane", 411, "none"], ["bpLineePane", 410, ""], ["bpAnnoPane", 412, "none"], ["bpSelPane", 455, "none"]].forEach(function (p) {
+    var el = map.createPane(p[0]);
+    el.style.zIndex = p[1];
+    if (p[2]) el.style.pointerEvents = p[2];
+  });
+  bp.rend = {
+    confine: L.canvas({ pane: "bpConfinePane", padding: 0.3 }),
+    grab: L.canvas({ pane: "bpGrabPane", padding: 0.3 }),
+    linee: L.canvas({ pane: "bpLineePane", tolerance: 7, padding: 0.3 }),
+    anno: L.canvas({ pane: "bpAnnoPane", padding: 0.3 }),
+    sel: L.canvas({ pane: "bpSelPane", padding: 0.3 })
+  };
+  var bpEl = document.getElementById("lente-ciclabili");
+  // Timeline (blocco "Lente Ciclabili: la timeline"): qui perche' bpAggiornaStrati la usa.
+  // passi: gli anni del cursore piu' "oggi"; strato: la rete dell'anno (pane bpAnno); giro: il play.
+  var bpTl = { passi: [], istat: {}, strato: L.layerGroup(), giro: null };
+
+  // Confine del comune: gli spigoli dei municipi che non sono di due municipi (stessa idea di
+  // contorno_unione nel build), concatenati in linee perche' il tratteggio non riparta a ogni spigolo.
+  function bpConfineLinee() {
+    var conta = {}, punti = {}, vicini = {}, linee = [];
+    function chiave(c) { return c[0].toFixed(6) + "," + c[1].toFixed(6); }
+    (MUNICIPI.features || []).forEach(function (f) {
+      var g = f.geometry; if (!g) return;
+      var pol = g.type === "MultiPolygon" ? g.coordinates : (g.type === "Polygon" ? [g.coordinates] : []);
+      pol.forEach(function (p) {
+        p.forEach(function (anello) {
+          for (var i = 0; i + 1 < anello.length; i++) {
+            var a = chiave(anello[i]), b = chiave(anello[i + 1]);
+            if (a === b) continue;
+            punti[a] = [anello[i][1], anello[i][0]]; punti[b] = [anello[i + 1][1], anello[i + 1][0]];
+            var k = a < b ? a + "|" + b : b + "|" + a;
+            conta[k] = (conta[k] || 0) + 1;
+          }
+        });
+      });
+    });
+    Object.keys(conta).forEach(function (k) {
+      if (conta[k] !== 1) return;
+      var ab = k.split("|");
+      (vicini[ab[0]] = vicini[ab[0]] || []).push(ab[1]);
+      (vicini[ab[1]] = vicini[ab[1]] || []).push(ab[0]);
+    });
+    Object.keys(vicini).forEach(function (inizio) {
+      while (vicini[inizio].length) {
+        var linea = [punti[inizio]], cur = inizio;
+        while (vicini[cur].length) {
+          var nx = vicini[cur].pop(), torna = vicini[nx];
+          torna.splice(torna.indexOf(cur), 1);
+          linea.push(punti[nx]);
+          cur = nx;
+        }
+        linee.push(linea);
+      }
+    });
+    return linee;
+  }
+
+  // Numeri della lente: virgola decimale e punto delle migliaia da 1000 in su (il browser lo mette
+  // solo da 10000: "1111 km" accanto a "1.575 km" della pagina). Un solo formato per legenda,
+  // schede, timeline e lotti.
+  function bpNumero(n, dmin, dmax) {
+    var t = Number(n).toLocaleString("it-IT", { minimumFractionDigits: dmin || 0, maximumFractionDigits: dmax || 0 }).replace(/\./g, "");
+    var p = t.split(",");
+    p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    return p.join(",");
+  }
+  function bpKm(n) { return bpNumero(Math.round(n)) + " km"; }
+
+  // Strati e km dai dati arrivati (una volta sola). Previste sotto, in corso sopra, fatte sopra
+  // tutte; un alone bianco stacca fatte e in corso dalla mappa grigia. Si costruisce tutto in
+  // gruppi nuovi e si assegna a bp solo alla fine: se i dati sono rotti a meta', un nuovo
+  // tentativo non trova linee doppie.
+  function bpCostruisci(d, g) {
+    var s = { fatte: L.layerGroup(), fatteTocco: L.layerGroup(), corso: L.layerGroup(), previste: L.layerGroup(), grab: L.layerGroup() };
+    var perId = {}, lotti = {}, r = bp.rend.linee, aloneCorso = [], perLotto = {};
+    var km = { fatte: ((d.osm_km && d.osm_km.pista) || 0) / 100 + ((d.osm_km && d.osm_km.corsia) || 0) / 100, corso: 0, previste: 0, grab: 0 };
+    var o = { renderer: r, lineCap: "round", lineJoin: "round" };
+    var corso = [], previste = [], tocco = [];
+    d.t.forEach(function (t) {
+      t.ll = t.c.map(lineaPiatta);
+      perId[t.i] = t;
+      var linea;
+      // le promosse dalla regola 2 hanno gia' g 0: si disegnano come fatte (le linee di OSM)
+      if (t.g === 0) {
+        linea = L.polyline(t.ll, { renderer: r, opacity: 0, weight: 4 });
+        tocco.push(linea);
+      } else if (t.g === 1) {
+        km.corso += t.k / 100;
+        aloneCorso.push.apply(aloneCorso, t.ll);
+        linea = L.polyline(t.ll, L.extend({ color: BP_COLORE.corso, weight: 3.4, opacity: 1 }, o));
+        corso.push(linea);
+      } else {
+        km.previste += t.k / 100;
+        linea = L.polyline(t.ll, L.extend({ color: BP_COLORE.previste, weight: 3.2, opacity: 0.6, dashArray: "0.1 8" }, o));
+        previste.push(linea);
+      }
+      if (t.l > 0) {
+        km.grab += t.k / 100;
+        (perLotto[t.l] = perLotto[t.l] || []).push.apply(perLotto[t.l], t.ll);
+      }
+      linea.tratta = t;
+      t.linea = linea;
+      linea.on("click", function (ev) { if (bp.tocco) bp.tocco(t, ev); });
+    });
+    var oFisse = L.extend({ interactive: false }, o);
+    s.fatte.addLayer(L.polyline(g.piste.concat(g.corsie), L.extend({ color: "#FFFFFF", weight: 5.5, opacity: 0.8 }, oFisse)));
+    s.fatte.addLayer(L.polyline(g.piste, L.extend({ color: BP_COLORE.fatte, weight: 2.8, opacity: 1 }, oFisse)));
+    s.fatte.addLayer(L.polyline(g.corsie, L.extend({ color: BP_COLORE.fatte, weight: 2.6, opacity: 1, dashArray: "5 5", lineCap: "butt" }, oFisse)));
+    tocco.forEach(function (l) { s.fatteTocco.addLayer(l); });
+    if (aloneCorso.length) s.corso.addLayer(L.polyline(aloneCorso, L.extend({ color: "#FFFFFF", weight: 5.5, opacity: 0.8 }, oFisse)));
+    corso.forEach(function (l) { s.corso.addLayer(l); });
+    previste.forEach(function (l) { s.previste.addLayer(l); });
+    Object.keys(perLotto).forEach(function (n) {
+      // viola pieno con l'alone bianco, sopra le altre piste: l'anello si legge anche dove corre su
+      // tratti gia' fatti o in corso (la scheda del GRAB dice cosa e' percorribile e cosa no)
+      var og = { renderer: bp.rend.grab, lineCap: "round", lineJoin: "round", interactive: false };
+      s.grab.addLayer(L.polyline(perLotto[n], L.extend({ color: "#FFFFFF", weight: 7.5, opacity: 0.9 }, og)));
+      lotti[n] = L.polyline(perLotto[n], L.extend({ color: BP_COLORE.grab, weight: 4.6, opacity: 1 }, og));
+      s.grab.addLayer(lotti[n]);
+    });
+    bp.strati = s;
+    bp.perId = perId;
+    bp.lotti = lotti;
+    bp.dati = d;
+    bp.km = km;
+    ["fatte", "corso", "previste", "grab"].forEach(function (k) { document.getElementById("bp-km-" + k).textContent = bpKm(km[k]); });
+    bpTlPrepara(d);
+    bp.pronto = true;
+  }
+
+  function bpCarica() {
+    if (!bp.promessa) {
+      bp.promessa = Promise.all([q15Json(conVersione("piste/biciplan.json", "biciplan")), ciclabiliCarica()]).then(function (r) {
+        if (!bp.pronto) bpCostruisci(r[0], r[1]);
+        return bp;
+      }).catch(function (e) { bp.promessa = null; throw e; });
+    }
+    return bp.promessa;
+  }
+
+  // Gli strati accesi in mappa, nell'ordine di disegno: il canvas disegna nell'ordine in cui i
+  // layer entrano, quindi si tolgono tutti e si rimettono (previste, in corso, fatte, tocco).
+  // Fuori da Oggi (timeline) c'e' solo lo strato dell'anno: le caselle restano come sono.
+  function bpAggiornaStrati() {
+    var s = bp.strati, su = lente === "ciclabili" && bp.pronto;
+    ["previste", "corso", "fatte", "fatteTocco", "grab"].forEach(function (k) { if (map.hasLayer(s[k])) map.removeLayer(s[k]); });
+    if (map.hasLayer(bpTl.strato)) map.removeLayer(bpTl.strato);
+    if (!su) return;
+    if (bp.anno !== "oggi") { bpTl.strato.addTo(map); return; }
+    if (bp.acceso.previste) s.previste.addTo(map);
+    if (bp.acceso.corso) s.corso.addTo(map);
+    if (bp.acceso.fatte) { s.fatte.addTo(map); s.fatteTocco.addTo(map); }
+    if (bp.acceso.grab) s.grab.addTo(map);
+  }
+
+  function bpCaselle() {
+    [].forEach.call(bpEl.querySelectorAll("input[data-strato]"), function (c) { c.checked = !!bp.acceso[c.getAttribute("data-strato")]; });
+  }
+  bpEl.addEventListener("change", function (ev) {
+    var c = ev.target;
+    if (!c || !c.matches || !c.matches("input[data-strato]")) return;
+    bp.acceso[c.getAttribute("data-strato")] = c.checked;
+    // toccare una casella fuori da Oggi riporta a Oggi (con la casella appena toccata)
+    if (bp.anno !== "oggi") bpTornaOggi(); else bpAggiornaStrati();
+  });
+
+  registraLente("ciclabili", function () {
+    document.body.classList.add("lente-ciclabili");
+    bp.acceso = L.extend({}, BP_ACCESO);
+    bpCaselle();
+    bpEl.hidden = false;
+    bpFoglio.prima = "chiuso";
+    bpVaiGradino("chiuso");   // telefono: si entra col foglio chiuso
+    // le piste della casella di Quartieri non si disegnano sotto le fatte (tornano uscendo)
+    if (cicl.layer && map.hasLayer(cicl.layer)) map.removeLayer(cicl.layer);
+    if (!bp.confine) bp.confine = L.polyline(bpConfineLinee(), { renderer: bp.rend.confine, color: "#3A2A2A", weight: 1.2, opacity: 0.45, dashArray: "4 4", interactive: false });
+    bp.confine.addTo(map);
+    if (!bp.pronto) bpEl.setAttribute("aria-busy", "true");
+    bpCarica().then(function () {
+      bpEl.removeAttribute("aria-busy");
+      // a dati pronti la scheda chiesta dal link (#ciclabili=grab, #ciclabili=<tratta>)
+      if (lente === "ciclabili") { bpAggiornaStrati(); bpDaHash(leggiHash()); bpRicercaRender(); }
+    }, function () {
+      bpEl.removeAttribute("aria-busy");
+      if (lente !== "ciclabili") return;
+      avviso(BP_AVVISO);
+      vaiLente("quartieri", { silenzioso: true });
+    });
+  }, function () {
+    bpChiudi(true);   // la scheda e la tratta accesa non restano sopra la lente nuova (l'hash lo scrive vaiLente)
+    document.body.classList.remove("lente-ciclabili");
+    bpFoglio.prima = "chiuso";
+    bpVaiGradino("chiuso");
+    bpEl.hidden = true;
+    bpTlReset();
+    bpAggiornaStrati();
+    if (bp.confine && map.hasLayer(bp.confine)) map.removeLayer(bp.confine);
+    bpRicercaReset();
+    if (cicl.acceso) ciclabiliAccendi(true);
+  });
+
+  // ====================================================================
+  // Lente Ciclabili: la scheda. Un tocco su una tratta la accende insieme alle tratte con lo
+  // stesso nome (quelle senza nome restano sole) e apre la sua scheda in #bp-scheda, al posto
+  // della legenda; un pezzo del GRAB apre la scheda del GRAB col suo lotto acceso; un pezzo di
+  // OpenStreetMap che il Biciplan non ha (nessuna tratta toccabile entro la tolleranza del
+  // canvas) apre la scheda corta "Pista in OpenStreetMap". Chiudono Esc, "Tutte le piste", un
+  // tocco a vuoto sulla mappa e il cambio di lente. Su desktop la mappa non si sposta al tocco;
+  // si sposta dal link e dalla ricerca.
+  // Contratto:
+  //   bpSeleziona(id, vola, daHash)  scheda della tratta OBJECTID (del GRAB se si chiama GRAB...).
+  //       vola: la mappa la inquadra. daHash: niente statistica ne' focus. false se non c'e'.
+  //   bpSchedaGrab(lotto, opz)  scheda del GRAB, col lotto 1-6 acceso se c'e'; opz = { vola
+  //       (vero se manca), daHash }.
+  //   bpChiudiScheda()  chiude e riscrive #ciclabili.
+  // Hash con replaceState: #ciclabili=<OBJECTID>, #ciclabili=grab, #ciclabili a scheda chiusa.
+  // Statistica "ciclabili-scheda" solo col gruppo (fatta, in-corso, prevista, grab, osm), mai
+  // nomi. Ogni testo che arriva dai dati passa da escapeHtml.
+  // ====================================================================
+  var BP_ETICHETTA = ["Percorribile", "Percorribile, lavori appaltati per rifarla", "Percorribile, lavori finanziati per rifarla", "Lavori appaltati",
+    "Cantiere aperto", "Finanziata, lavori da appaltare", "Programmata", "Pianificata"];
+  var BP_PROMOSSA = "Percorribile secondo OpenStreetMap";
+  var BP_FONTE_SCHEDA = "Stato a febbraio 2025, Biciplan di Roma Servizi per la Mobilità";
+  var BP_GRUPPO_COLORE = [BP_COLORE.fatte, BP_COLORE.corso, BP_COLORE.previste];
+  var BP_GRUPPO_TRACCIA = ["fatta", "in-corso", "prevista"];
+  var BP_MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
+  var BP_TOLLERANZA = 9;   // px, come il canvas delle tratte (tolerance 7 piu' meta' del peso 4)
+  var bpSchedaEl = document.getElementById("bp-scheda");
+  // tipo: null | "tratta" | "grab" | "osm"; sel: le linee accese (pane bpSel); prima: il focus da ridare
+  var bpSch = { tipo: null, sel: L.layerGroup(), perNome: null, osm: null, prima: null, primaRis: false, via: L.layerGroup(), viaOn: false, viaGen: null };
+
+  // Lunghezza da centesimi di km (il k del file): metri sotto 1 km, un decimale sotto 10 km.
+  function bpKmTesto(kc) {
+    kc = Math.round(kc);
+    if (kc < 100) return kc * 10 + " m";
+    if (kc < 1000) return bpNumero(Math.round(kc / 10) / 10, 1, 1) + " km";
+    return bpNumero(Math.round(kc / 100)) + " km";
+  }
+  function bpNome(t) { return t.n || "Tratta senza nome"; }
+  function bpEtichetta(t) { return t.p ? BP_PROMOSSA : BP_ETICHETTA[t.s]; }
+  function bpEGrab(t) { return t.l > 0 && /^GRAB/.test(t.n); }
+  // Nel GRAB: verde quello che si percorre gia' (esiste e va rifatto, o promossa), arancio il resto.
+  function bpPercorribile(t) { return !!t.p || t.s <= 2; }
+  function bpGruppo(t) {
+    if (!t.n) return [t];
+    if (!bpSch.perNome) {
+      bpSch.perNome = {};
+      bp.dati.t.forEach(function (x) { if (x.n) (bpSch.perNome[x.n] = bpSch.perNome[x.n] || []).push(x); });
+    }
+    return bpSch.perNome[t.n] || [t];
+  }
+  function bpScriviHash(h) { if (history.replaceState && location.hash !== h) history.replaceState(null, "", h); }
+
+  // Linee accese: alone bianco e linea piena nel colore (previste a puntini), il resto attenuato.
+  function bpAccendi(pezzi) {
+    var o = { renderer: bp.rend.sel, interactive: false, lineJoin: "round" };
+    bpViaSpegni();
+    bpSch.sel.clearLayers();
+    pezzi.forEach(function (p) { bpSch.sel.addLayer(L.polyline(p.ll, L.extend({ color: "#FFFFFF", weight: 11, opacity: 1, lineCap: "round" }, o))); });
+    pezzi.forEach(function (p) {
+      bpSch.sel.addLayer(L.polyline(p.ll, L.extend({
+        color: p.colore, weight: p.puntini ? 7 : 6, opacity: 1,
+        dashArray: p.puntini ? "0.1 11" : (p.corsia ? "8 6" : null), lineCap: p.corsia ? "butt" : "round"
+      }, o)));
+    });
+    if (!map.hasLayer(bpSch.sel)) bpSch.sel.addTo(map);
+    map.getPane("bpLineePane").style.opacity = 0.35;
+    map.getPane("bpGrabPane").style.opacity = 0.35;
+  }
+  function bpSpegni() {
+    bpViaSpegni();
+    bpSch.sel.clearLayers();
+    if (map.hasLayer(bpSch.sel)) map.removeLayer(bpSch.sel);
+    map.getPane("bpLineePane").style.opacity = "";
+    map.getPane("bpGrabPane").style.opacity = "";
+  }
+  // Il volo aspetta la fine di un'animazione in corso (all'avvio la 2D puo' essere ancora in volo).
+  function bpQuandoFerma(fn) {
+    if (!(map._flyToFrame || map._animatingZoom || (map._panAnim && map._panAnim._inProgress))) { fn(); return; }
+    var fatto = false, una = function () { if (!fatto) { fatto = true; fn(); } };
+    map.once("moveend", una);
+    setTimeout(una, 1500);
+  }
+  // Inquadra le linee date (array di linee [lat, lon]) lasciando libero il riquadro della scheda.
+  // Telefono: margini della parte di mappa libera, fra il selettore delle lenti in alto e il
+  // foglio della lente (piu' la riga dell'attribuzione, che gli sta sopra) in basso.
+  function bpMarginiTelefono() {
+    var mr = map.getContainer().getBoundingClientRect(), lr = document.getElementById("lenti").getBoundingClientRect();
+    var att = document.getElementById("attribution");
+    return {
+      alto: Math.max(0, Math.round(lr.bottom - mr.top)) + 14,
+      basso: (bpEl.hidden ? Math.round(mr.height * 0.5) : bpEl.offsetHeight + (att ? att.offsetHeight : 0)) + 14
+    };
+  }
+  // opz.maxZoom: zoom massimo (16 se manca).
+  function bpInquadra(linee, opz) {
+    var pts = [];
+    linee.forEach(function (l) { pts.push.apply(pts, l); });
+    if (!pts.length) return;
+    var b = L.latLngBounds(pts), m = mqTelefonoOra() ? bpMarginiTelefono() : null, o = m
+      ? { paddingTopLeft: [24, m.alto], paddingBottomRight: [24, m.basso] }
+      : { paddingTopLeft: [50, 60], paddingBottomRight: [(bpEl.offsetWidth || 296) + 40, 50] };
+    o.maxZoom = (opz && opz.maxZoom) || 16;
+    bpQuandoFerma(function () {
+      if (lente !== "ciclabili") return;
+      try {
+        if (menoMoto()) map.fitBounds(b, L.extend({ animate: false }, o));
+        else map.flyToBounds(b, L.extend({ duration: 0.6 }, o));
+      } catch (e) {}
+    });
+  }
+
+  function bpIndietro() {
+    return '<button type="button" class="bp-indietro" data-azione="chiudi"><span aria-hidden="true">&lsaquo;</span>Tutte le piste</button>';
+  }
+  function bpApri(html, dati) {
+    if (!bpSch.tipo) {
+      var a = document.activeElement;
+      bpSch.prima = a && a !== document.body && !bpSchedaEl.contains(a) ? a : null;
+      bpSch.primaRis = !!(a && bpRisEl.contains(a));   // il risultato della ricerca (se la lista si rifa, va alla casella)
+      bpFoglio.prima = bpGradino() === "aperto" ? "aperto" : "chiuso";   // dove torna il foglio alla chiusura
+    }
+    bpSchedaEl.innerHTML = html;
+    ["tipo", "tratta", "lotto", "accese"].forEach(function (k) {
+      if (dati[k] != null && dati[k] !== "") bpSchedaEl.dataset[k] = dati[k]; else delete bpSchedaEl.dataset[k];
+    });
+    bpSch.tipo = dati.tipo;
+    bpSchedaEl.hidden = false;
+    bpEl.classList.add("con-scheda");
+    bpVaiGradino("scheda");
+    bpEl.scrollTop = 0;
+  }
+  function bpFocus() {
+    var h = document.getElementById("bp-scheda-titolo");
+    if (h) { try { h.focus({ preventScroll: true }); } catch (e) {} }
+  }
+  // senzaHash: chiusura dal cambio di lente (l'hash lo scrive vaiLente) o da un hash.
+  function bpChiudi(senzaHash) {
+    if (!bpSch.tipo) { bpSpegni(); return; }
+    var dentro = bpEl.contains(document.activeElement), prima = bpSch.prima, daRis = bpSch.primaRis;
+    bpSch.tipo = null;
+    bpSch.prima = null;
+    bpSch.primaRis = false;
+    bpSchedaEl.hidden = true;
+    bpSchedaEl.innerHTML = "";
+    ["tipo", "tratta", "lotto", "accese"].forEach(function (k) { delete bpSchedaEl.dataset[k]; });
+    bpEl.classList.remove("con-scheda");
+    bpVaiGradino(bpFoglio.prima);
+    bpSpegni();
+    if (lente !== "ciclabili") return;
+    if (!senzaHash) bpScriviHash("#ciclabili");
+    if (!dentro) return;
+    // dove era il fuoco: il risultato o il controllo di prima; se non c'e' piu' (lista rifatta), la casella di ricerca
+    var dove = prima && prima.isConnected && visibileTastiera(prima) ? prima
+      : daRis && visibileTastiera(bpCercaEl) ? bpCercaEl : bpEl.querySelector("input[data-strato]");
+    focalizza(dove);
+  }
+  function bpChiudiScheda() { bpChiudi(false); }
+
+  function bpSeleziona(id, vola, daHash) {
+    var t = bp.pronto ? bp.perId[id] : null;
+    if (!t || lente !== "ciclabili") return false;
+    bpTornaOggi();   // una scheda e' sempre della rete di oggi
+    if (bpEGrab(t)) return bpSchedaGrab(t.l, { vola: vola, daHash: daHash });
+    var g = bpGruppo(t), kc = 0, per = {}, chiavi = [], mun = {}, parco = false, lotti = {}, linee = [];
+    g.forEach(function (x) {
+      var k = x.p ? "p" : String(x.s);
+      kc += x.k;
+      if (!per[k]) { per[k] = { kc: 0, colore: BP_GRUPPO_COLORE[x.g], etichetta: bpEtichetta(x), ord: x.p ? 0.5 : x.s }; chiavi.push(k); }
+      per[k].kc += x.k;
+      (x.m || []).forEach(function (m) { mun[m] = 1; });
+      if (x.v) parco = true;
+      if (x.l > 0) lotti[x.l] = 1;
+      linee.push.apply(linee, x.ll);
+    });
+    var munL = Object.keys(mun).map(Number).sort(function (a, b) { return a - b; })
+      .map(function (m) { return municipioRomano[String(m)] || String(m); });
+    var ls = Object.keys(lotti);
+    var h = bpIndietro() + '<h2 id="bp-scheda-titolo" tabindex="-1">' + escapeHtml(bpNome(t)) + "</h2>";
+    h += '<p class="bp-stato"><span class="bp-pallino" style="--c:' + BP_GRUPPO_COLORE[t.g] + '" aria-hidden="true"></span>' + escapeHtml(bpEtichetta(t)) + "</p>";
+    h += '<dl class="bp-righe"><dt>Lunghezza</dt><dd>' + bpKmTesto(kc) + "</dd>";
+    if (munL.length) h += "<dt>" + (munL.length === 1 ? "Municipio" : "Municipi") + "</dt><dd>" + escapeHtml(munL.join(", ")) + "</dd>";
+    if (parco) h += "<dt>Dove</dt><dd>Anche dentro un parco</dd>";
+    if (ls.length) h += "<dt>GRAB</dt><dd>Lotto " + ls.map(Number).join(", ") + "</dd>";
+    h += "</dl>";
+    // lo stesso nome con stati diversi: i km per stato
+    if (chiavi.length > 1) {
+      chiavi.sort(function (a, b) { return per[a].ord - per[b].ord; });
+      h += '<ul class="bp-mix" aria-label="Lunghezza per stato">' + chiavi.map(function (k) {
+        return '<li><span class="bp-pallino" style="--c:' + per[k].colore + '" aria-hidden="true"></span><span class="bp-mix-nome">' +
+          // le ultime due parole restano unite: una riga finale non resta con una parola sola
+          escapeHtml(per[k].etichetta).replace(/(\S+ \S+)$/, '<span style="white-space:nowrap">$1</span>') + '</span><span class="bp-mix-km">' + bpKmTesto(per[k].kc) + "</span></li>";
+      }).join("") + "</ul>";
+    }
+    if (ls.length) h += '<button type="button" class="bp-link" data-azione="grab" data-lotto="' + ls[0] + '">Tutto il GRAB, lotto per lotto</button>';
+    h += '<p class="bp-scheda-fonte">' + escapeHtml(t.p ? "Nel Biciplan di febbraio 2025: " + BP_ETICHETTA[t.s].toLowerCase() : BP_FONTE_SCHEDA) + "</p>";
+    bpAccendi(g.map(function (x) { return { ll: x.ll, colore: BP_GRUPPO_COLORE[x.g], puntini: x.g === 2 }; }));
+    bpApri(h, { tipo: "tratta", tratta: t.i, accese: g.length });
+    if (vola) bpInquadra(linee);
+    bpScriviHash("#ciclabili=" + t.i);
+    if (!daHash) { traccia("ciclabili-scheda", { gruppo: BP_GRUPPO_TRACCIA[t.g] }); bpFocus(); }
+    return true;
+  }
+
+  // Il GRAB acceso: tutto (n = 0) o un lotto solo; aggiorna i tasti dei lotti.
+  function bpGrabLotto(n, vola) {
+    var tr = bp.dati.t.filter(function (t) { return t.l > 0 && (!n || t.l === n); });
+    bpAccendi(tr.map(function (t) { return { ll: t.ll, colore: bpPercorribile(t) ? BP_COLORE.fatte : BP_COLORE.corso }; }));
+    if (n) bpSchedaEl.dataset.lotto = n; else delete bpSchedaEl.dataset.lotto;
+    bpSchedaEl.dataset.accese = tr.length;
+    [].forEach.call(bpSchedaEl.querySelectorAll(".bp-lotti button[data-lotto]"), function (b) {
+      b.setAttribute("aria-pressed", String(+b.getAttribute("data-lotto") === n));
+    });
+    if (vola) {
+      var linee = [];
+      tr.forEach(function (t) { linee.push.apply(linee, t.ll); });
+      bpInquadra(linee);
+    }
+  }
+  function bpSchedaGrab(lotto, opz) {
+    opz = opz || {};
+    if (!bp.pronto || lente !== "ciclabili") return false;
+    bpTornaOggi();
+    var gia = 0, nuovo = 0, gd = bp.dati.grab || { lotti: [] }, agg = /^(\d{4})-(\d{2})$/.exec(gd.aggiornato || "");
+    bp.dati.t.forEach(function (t) { if (t.l > 0) { if (bpPercorribile(t)) gia += t.k; else nuovo += t.k; } });
+    var h = bpIndietro() + '<h2 id="bp-scheda-titolo" tabindex="-1">GRAB</h2>' +
+      '<p class="bp-sotto">Grande Raccordo Anulare delle Bici, in via di costruzione. Un anello di circa 50 km in sei lotti</p>';
+    h += '<ul class="bp-mix">' +
+      '<li><span class="bp-tratto" style="--c:' + BP_COLORE.fatte + '" aria-hidden="true"></span><span class="bp-mix-nome">Già percorribile</span><span class="bp-mix-km">' + bpKmTesto(gia) + "</span></li>" +
+      '<li><span class="bp-tratto" style="--c:' + BP_COLORE.corso + '" aria-hidden="true"></span><span class="bp-mix-nome">Da costruire</span><span class="bp-mix-km">' + bpKmTesto(nuovo) + "</span></li></ul>";
+    h += '<ul class="bp-lotti" aria-label="I sei lotti">' + (gd.lotti || []).map(function (l) {
+      var km = bpNumero(l.km, 0, 1) + " km";
+      return '<li><button type="button" data-lotto="' + (+l.n) + '" aria-pressed="false"><span class="bp-lotto-t">Lotto ' + (+l.n) + ", " +
+        escapeHtml(l.tratta) + '</span><span class="bp-lotto-s">' + escapeHtml(km + " · " + l.stato) + "</span></button></li>";
+    }).join("") + "</ul>";
+    h += '<p class="bp-scheda-fonte">Tracciato: Biciplan febbraio 2025, aggiornato con OpenStreetMap</p>';
+    if (agg) h += '<p class="bp-scheda-fonte">Stato dei cantieri: ' + BP_MESI[+agg[2] - 1] + " " + agg[1] + "</p>";
+    bpApri(h, { tipo: "grab" });
+    bpGrabLotto(+lotto || 0, opz.vola !== false);
+    bpScriviHash("#ciclabili=grab");
+    if (!opz.daHash) { traccia("ciclabili-scheda", { gruppo: "grab" }); bpFocus(); }
+    return true;
+  }
+
+  // Il pezzo di OpenStreetMap piu' vicino al tocco entro la tolleranza (solo con le fatte accese).
+  function bpOsmVicino(ev) {
+    if (!bp.acceso.fatte || !cicl.g || !ev.containerPoint) return null;
+    if (!bpSch.osm) {
+      bpSch.osm = [];
+      [["Pista", cicl.g.piste], ["Corsia", cicl.g.corsie]].forEach(function (k) {
+        k[1].forEach(function (l) { if (l.length > 1) bpSch.osm.push({ tipo: k[0], ll: l, b: L.latLngBounds(l) }); });
+      });
+    }
+    var p = ev.containerPoint, tol = BP_TOLLERANZA, meglio = null, dMin = tol;
+    var box = L.latLngBounds(map.containerPointToLatLng(p.subtract([tol, tol])), map.containerPointToLatLng(p.add([tol, tol])));
+    bpSch.osm.forEach(function (o) {
+      if (!o.b.intersects(box)) return;
+      var a = map.latLngToContainerPoint(o.ll[0]);
+      for (var i = 1; i < o.ll.length; i++) {
+        var b = map.latLngToContainerPoint(o.ll[i]), d = L.LineUtil.pointToSegmentDistance(p, a, b);
+        if (d <= dMin) { dMin = d; meglio = o; }
+        a = b;
+      }
+    });
+    return meglio;
+  }
+  function bpSchedaOsm(o) {
+    var m = 0;
+    for (var i = 1; i < o.ll.length; i++) m += map.distance(o.ll[i - 1], o.ll[i]);
+    var h = bpIndietro() + '<h2 id="bp-scheda-titolo" tabindex="-1">Pista in OpenStreetMap</h2>';
+    h += '<dl class="bp-righe"><dt>Tipo</dt><dd>' + o.tipo + "</dd><dt>Lunghezza</dt><dd>" + bpKmTesto(m / 10) + "</dd></dl>";
+    h += '<p class="bp-scheda-fonte">OpenStreetMap. Questo tratto non è fra le tratte del Biciplan di Roma Servizi per la Mobilità</p>';
+    bpAccendi([{ ll: o.ll, colore: BP_COLORE.fatte, corsia: o.tipo === "Corsia" }]);
+    bpApri(h, { tipo: "osm" });
+    bpScriviHash("#ciclabili");
+    traccia("ciclabili-scheda", { gruppo: "osm" });
+    bpFocus();
+  }
+
+  // Il resto dell'hash della lente: #ciclabili chiude, =grab e =<OBJECTID> aprono la scheda.
+  function bpDaHash(h) {
+    var m = /^ciclabili(?:=(.*))?$/.exec(h || "");
+    if (!m || lente !== "ciclabili" || !bp.pronto) return;
+    var v = m[1];
+    if (!v) { bpChiudi(true); return; }
+    if (v === "grab") { bpSchedaGrab(0, { daHash: true }); return; }
+    if (/^\d+$/.test(v) && bpSeleziona(+v, true, true)) return;
+    bpChiudi(true);
+    bpScriviHash("#ciclabili");
+    avviso("La pista del link non si è trovata");
+  }
+
+  bp.tocco = function (t, ev) {
+    // il tocco su una tratta non arriva anche alla mappa (che chiuderebbe la scheda)
+    if (ev) L.DomEvent.stopPropagation(ev);
+    if (lente === "ciclabili" && bpSeleziona(t.i, false)) bpTieniSopra(t.ll);
+  };
+  // Telefono: dopo un tocco la tratta toccata resta nella mappa libera sopra il foglio; se il
+  // foglio (o il bordo) ne copre un pezzo, la mappa la inquadra senza avvicinarsi.
+  function bpTieniSopra(linee) {
+    if (!mqTelefonoOra() || !linee || !linee.length) return;
+    var m = bpMarginiTelefono(), size = map.getSize(), dentro = true;
+    linee.forEach(function (l) {
+      l.forEach(function (p) {
+        var q = map.latLngToContainerPoint(p);
+        if (q.x < 8 || q.x > size.x - 8 || q.y < m.alto || q.y > size.y - m.basso) dentro = false;
+      });
+    });
+    if (!dentro) bpInquadra(linee, { maxZoom: map.getZoom() });
+  }
+  map.on("click", function (ev) {
+    if (lente !== "ciclabili" || !bp.pronto || bp.anno !== "oggi") return;   // fuori da Oggi niente schede di oggi
+    var o = bpOsmVicino(ev);
+    if (o) { bpSchedaOsm(o); bpTieniSopra([o.ll]); }
+    else if (bpSch.tipo) bpChiudiScheda();
+    else if (bpSch.viaOn) bpSpegni();
+  });
+  bpSchedaEl.addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest("button");
+    if (!b || !bpSchedaEl.contains(b)) return;
+    var az = b.getAttribute("data-azione");
+    if (az === "chiudi") bpChiudiScheda();
+    else if (az === "grab") bpSchedaGrab(+b.getAttribute("data-lotto") || 0, { vola: true });
+    else if (b.hasAttribute("data-lotto")) {
+      var n = +b.getAttribute("data-lotto");
+      bpGrabLotto(+bpSchedaEl.dataset.lotto === n ? 0 : n, true);   // ritoccato: di nuovo tutto il GRAB
+    }
+  });
+  registraStrato(55, function () { return !!bpSch.tipo && lente === "ciclabili"; }, bpChiudiScheda);
+  // "Vedi il GRAB" della legenda: la scheda del GRAB, tutto l'anello inquadrato e acceso
+  document.getElementById("bp-vedi-grab").addEventListener("click", function (ev) {
+    ev.stopPropagation();
+    if (bp.pronto) bpSchedaGrab(0, { vola: true });
+  });
+
+  // ====================================================================
+  // Lente Ciclabili: la ricerca. Casella #bp-cerca e lista #bp-risultati nella legenda (con una
+  // scheda aperta lasciano il posto alla scheda e tornano con "Tutte le piste"). Tre fonti, in
+  // quest'ordine: il GRAB (se la parola e' dentro "grab grande raccordo anulare"), i nomi delle
+  // tratte del Biciplan (chi contiene la parola intera prima, poi i km piu' lunghi), le vie
+  // dell'indice della mappa (VIE, al massimo 5, solo quelle che il Biciplan non ha per nome).
+  // Da tre caratteri. Tratta e GRAB aprono la scheda (bpSeleziona, bpSchedaGrab: contano loro la
+  // statistica). Una via NON passa da mostraVia (porterebbe in Quartieri): si disegna il suo
+  // tracciato (lineeVia), la mappa lo inquadra e si accendono le tratte entro 30 m.
+  // Ogni testo dei dati entra nella pagina con textContent.
+  //   bpCerca(q) -> [{ tipo: "grab" | "tratta" | "via", nome, ... }]
+  // ====================================================================
+  var BP_RIS_MIN = 3, BP_RIS_TRATTE = 10, BP_RIS_VIE = 5, BP_VIA_METRI = 30, BP_VIA_AREE_MAX = 40, BP_VIA_LUNGO = 80, BP_VIA_PASSO = 10;
+  var BP_GRAB_FRASE = "grab grande raccordo anulare";
+  var BP_COS_LAT = Math.cos(41.9 * Math.PI / 180);
+  var bpCercaEl = document.getElementById("bp-cerca"), bpRisEl = document.getElementById("bp-risultati"),
+    bpRisStatoEl = document.getElementById("bp-ris-stato"), bpStatoTimer = null;
+  var bpNomi = null;   // i nomi del Biciplan: { nome, chiave, tratte }, costruito una volta
+
+  function bpChiaveTesto(s) { return foldAccenti(s).replace(/[^a-z0-9]+/g, " ").trim(); }
+  function bpParoleCerca(q) {
+    var k = bpChiaveTesto(q);
+    return k.replace(/ /g, "").length >= BP_RIS_MIN ? k.split(" ") : [];
+  }
+  function bpParolaIntera(chiave, parole) {
+    return parole.every(function (w) { return (" " + chiave + " ").indexOf(" " + w + " ") !== -1; });
+  }
+  function bpNomiBiciplan() {
+    if (bpNomi) return bpNomi;
+    var per = {};
+    bp.dati.t.forEach(function (t) { if (t.n && !/^GRAB/.test(t.n)) (per[t.n] = per[t.n] || []).push(t); });
+    bpNomi = Object.keys(per).map(function (n) { return { nome: n, chiave: bpChiaveTesto(n), tratte: per[n] }; });
+    return bpNomi;
+  }
+  function bpGrabKc() {
+    var kc = 0;
+    bp.dati.t.forEach(function (t) { if (t.l > 0) kc += t.k; });
+    return kc;
+  }
+  // Una voce per nome: stato prevalente (piu' km), km del nome, e la tratta di quello stato da aprire.
+  function bpVoceTratta(n) {
+    var per = {}, meglio = null;
+    n.tratte.forEach(function (t) {
+      var k = t.p ? "p" : String(t.s), e = per[k] = per[k] || { kc: 0, t: t };
+      e.kc += t.k;
+      if (t.k > e.t.k) e.t = t;
+    });
+    var tot = 0;
+    Object.keys(per).forEach(function (k) {
+      tot += per[k].kc;
+      if (!meglio || per[k].kc > meglio.kc) meglio = per[k];
+    });
+    return { tipo: "tratta", nome: n.nome, id: meglio.t.i, gruppo: meglio.t.g, stato: bpEtichetta(meglio.t), kc: tot, chiave: n.chiave };
+  }
+
+  function bpCerca(q) {
+    var parole = bpParoleCerca(q), out = [];
+    if (!parole.length || !bp.pronto) return out;
+    var testo = parole.join(" ");
+    if (BP_GRAB_FRASE.indexOf(testo) !== -1) out.push({ tipo: "grab", nome: "GRAB", gruppo: 1, stato: "Anello ciclabile, in costruzione", kc: bpGrabKc() });
+    var tratte = [];
+    bpNomiBiciplan().forEach(function (n) {
+      if (parole.every(function (w) { return n.chiave.indexOf(w) !== -1; })) {
+        var v = bpVoceTratta(n);
+        v.intera = bpParolaIntera(n.chiave, parole);
+        tratte.push(v);
+      }
+    });
+    tratte.sort(function (a, b) { return (b.intera - a.intera) || (b.kc - a.kc); });
+    tratte = tratte.slice(0, BP_RIS_TRATTE);
+    out = out.concat(tratte);
+    if (VIE) {
+      var dati = {};
+      tratte.forEach(function (v) { dati[v.chiave] = true; });
+      var vie = [];
+      VIE.forEach(function (v) {
+        var c = bpChiaveTesto(v.nome);
+        if (dati[c] || c === "via senza nome" || v.aree.length > BP_VIA_AREE_MAX || !parole.every(function (w) { return c.indexOf(w) !== -1; })) return;
+        vie.push({ tipo: "via", nome: v.nome, via: v, chiave: c, intera: bpParolaIntera(c, parole) });
+      });
+      vie.sort(function (a, b) { return (b.intera - a.intera) || (a.nome.length - b.nome.length); });
+      out = out.concat(vie.slice(0, BP_RIS_VIE));
+    }
+    return out;
+  }
+
+  // Una sola riga breve per i lettori di schermo ("3 risultati"), scritta quando si smette di
+  // digitare: la lista non e' una regione live, o riannuncerebbe tutto a ogni tasto.
+  function bpRisStato(testo) {
+    clearTimeout(bpStatoTimer);
+    bpStatoTimer = setTimeout(function () { bpRisStatoEl.textContent = testo; }, 700);
+  }
+  function bpRicercaRender() {
+    var q = bpCercaEl.value, parole = bpParoleCerca(q);
+    bpRisEl.textContent = "";
+    bpSch.ris = [];
+    if (!parole.length || !bp.pronto) { bpRisStato(""); return; }
+    var ris = bpCerca(q);
+    if (!ris.length) {
+      // la lista delle vie puo' ancora arrivare: il "nessuna" si dice solo a stradario deciso
+      if (vieStato === "carico") { bpRisStato(""); return; }
+      var v = document.createElement("li");
+      v.className = "bp-vuoto";
+      v.textContent = "Nessuna pista con questo nome";
+      bpRisEl.appendChild(v);
+      bpRisStato(v.textContent);
+      return;
+    }
+    bpSch.ris = ris;
+    bpRisStato(ris.length === 1 ? "1 risultato" : ris.length + " risultati");
+    ris.forEach(function (r, i) {
+      var li = document.createElement("li"), b = document.createElement("button"), p = document.createElement("span"),
+        t = document.createElement("span"), n = document.createElement("span"), s = document.createElement("span");
+      b.type = "button"; b.className = "bp-ris"; b.setAttribute("data-tipo", r.tipo); b.setAttribute("data-i", String(i));
+      p.className = "bp-pallino"; p.setAttribute("aria-hidden", "true");
+      p.style.setProperty("--c", r.tipo === "via" ? "#241B1A" : BP_GRUPPO_COLORE[r.gruppo]);
+      n.className = "bp-ris-nome"; n.textContent = r.nome;
+      s.className = "bp-ris-stato"; s.textContent = r.tipo === "via" ? "Via: mostra le piste vicine" : r.stato;
+      t.appendChild(n); t.appendChild(s);
+      b.appendChild(p); b.appendChild(t);
+      if (r.tipo !== "via") {
+        var k = document.createElement("span");
+        k.className = "bp-ris-km"; k.textContent = bpKmTesto(r.kc);
+        b.appendChild(k);
+      }
+      li.appendChild(b);
+      bpRisEl.appendChild(li);
+    });
+  }
+  function bpRicercaReset() {
+    bpCercaEl.value = "";
+    bpRisEl.textContent = "";
+    clearTimeout(bpStatoTimer);
+    bpRisStatoEl.textContent = "";
+    bpRisEl.removeAttribute("data-via-accese");
+    bpRisEl.removeAttribute("data-via-tratte");
+    bpSch.ris = [];
+    bpSch.viaGen = null;
+  }
+
+  // Il tracciato di una via si toglie con le tratte accese (bpSpegni, bpAccendi, cambio di lente).
+  function bpViaSpegni() {
+    bpSch.viaGen = null;
+    bpSch.viaOn = false;
+    bpSch.via.clearLayers();
+    if (map.hasLayer(bpSch.via)) map.removeLayer(bpSch.via);
+    bpRisEl.removeAttribute("data-via-accese");
+    bpRisEl.removeAttribute("data-via-tratte");
+  }
+  function bpXY(p) { return [p[1] * 111320 * BP_COS_LAT, p[0] * 110540]; }
+  function bpDistSeg(p, a, b) {
+    var dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+    var u = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
+    return Math.hypot(p[0] - a[0] - u * dx, p[1] - a[1] - u * dy);
+  }
+  // Indice a griglia (celle di 100 m) dei segmenti del tracciato: vicino(p) controlla solo i segmenti
+  // la cui scatola, allargata di 30 m, tocca la cella del punto.
+  function bpIndiceVia(vl) {
+    var C = 100, m = BP_VIA_METRI, griglia = {};
+    vl.forEach(function (l) {
+      for (var j = 0; j + 1 < l.length; j++) {
+        var a = l[j], b = l[j + 1], seg = [a, b];
+        var x0 = Math.floor((Math.min(a[0], b[0]) - m) / C), x1 = Math.floor((Math.max(a[0], b[0]) + m) / C);
+        var y0 = Math.floor((Math.min(a[1], b[1]) - m) / C), y1 = Math.floor((Math.max(a[1], b[1]) + m) / C);
+        for (var x = x0; x <= x1; x++) for (var y = y0; y <= y1; y++) (griglia[x + "," + y] = griglia[x + "," + y] || []).push(seg);
+      }
+    });
+    return function (p) {
+      var segs = griglia[Math.floor(p[0] / C) + "," + Math.floor(p[1] / C)];
+      if (!segs) return false;
+      for (var i = 0; i < segs.length; i++) if (bpDistSeg(p, segs[i][0], segs[i][1]) <= m) return true;
+      return false;
+    };
+  }
+  // Una tratta "corre lungo" la via se ha UN tratto continuo di almeno BP_VIA_LUNGO m (o l'80% della
+  // sua lunghezza, se e' piu' corta) entro 30 m dal tracciato, campionato ogni 10 m: chi la incrocia,
+  // anche due volte, o la sfiora no.
+  function bpCorreLungo(tl, vicino) {
+    var lung = 0, meglio = 0;
+    tl.forEach(function (l) {
+      var corsa = 0;
+      for (var i = 0; i + 1 < l.length; i++) {
+        var a = l[i], b = l[i + 1], d = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(d / BP_VIA_PASSO));
+        lung += d;
+        for (var k = 0; k < n; k++) {
+          var f = (k + 0.5) / n;
+          if (vicino([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f])) { corsa += d / n; if (corsa > meglio) meglio = corsa; }
+          else corsa = 0;
+        }
+      }
+    });
+    return lung > 0 && meglio >= Math.min(BP_VIA_LUNGO, lung * 0.8);
+  }
+  // Le tratte del Biciplan che corrono lungo il tracciato (linee [lat, lon]), in qualunque stato.
+  function bpTratteVicine(linee) {
+    var vl = linee.map(function (l) { return l.map(bpXY); }), box = [Infinity, Infinity, -Infinity, -Infinity];
+    vl.forEach(function (l) { l.forEach(function (p) {
+      box = [Math.min(box[0], p[0]), Math.min(box[1], p[1]), Math.max(box[2], p[0]), Math.max(box[3], p[1])];
+    }); });
+    var m = BP_VIA_METRI, vicine = [], vicino = bpIndiceVia(vl);
+    bp.dati.t.forEach(function (t) {
+      var tl = t.ll.map(function (l) { return l.map(bpXY); }), b = [Infinity, Infinity, -Infinity, -Infinity];
+      tl.forEach(function (l) { l.forEach(function (p) {
+        b = [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])];
+      }); });
+      if (b[2] < box[0] - m || b[0] > box[2] + m || b[3] < box[1] - m || b[1] > box[3] + m) return;
+      if (bpCorreLungo(tl, vicino)) vicine.push(t);
+    });
+    return vicine;
+  }
+  function bpViaVai(v) {
+    bpTornaOggi();
+    bpSpegni();
+    // telefono: la via si guarda sulla mappa, il foglio scende (il fuoco va alla maniglia, la tastiera si chiude)
+    if (mqTelefonoOra() && bpGradino() === "aperto") {
+      var dentro = bpEl.contains(document.activeElement);
+      bpVaiGradino("chiuso");
+      if (dentro) focalizza(bpManEl);
+    }
+    var gen = {};
+    bpSch.viaGen = gen;
+    lineeVia(v).then(function (linee) {
+      if (bpSch.viaGen !== gen || lente !== "ciclabili") return;
+      if (!linee.length) { avviso("Il tracciato della via non si è caricato"); return; }
+      var ll = linee.map(function (l) { return l.map(function (p) { return [p[1], p[0]]; }); });
+      var vicine = bpTratteVicine(ll);
+      if (vicine.length) bpAccendi(vicine.map(function (t) { return { ll: t.ll, colore: BP_GRUPPO_COLORE[t.g], puntini: t.g === 2 }; }));
+      // il tracciato sotto le tratte accese (pane viaPane, sotto bpSel): si vede dove il Biciplan non c'e'
+      bpSch.via.clearLayers();
+      bpSch.via.addLayer(L.polyline(ll, { pane: "viaPane", color: "#FFFFFF", weight: 8, opacity: 0.9, lineCap: "round", lineJoin: "round", interactive: false }));
+      bpSch.via.addLayer(L.polyline(ll, { pane: "viaPane", color: "#241B1A", weight: 4, opacity: 0.85, lineCap: "round", lineJoin: "round", interactive: false }));
+      bpSch.via.addTo(map);
+      bpSch.viaGen = gen;
+      bpSch.viaOn = true;
+      bpRisEl.setAttribute("data-via-accese", String(vicine.length));
+      bpRisEl.setAttribute("data-via-tratte", vicine.map(function (t) { return t.i; }).join(","));
+      bpInquadra(ll);
+    }, function () { if (bpSch.viaGen === gen) avviso("Il tracciato della via non si è caricato"); });
+  }
+
+  bpCercaEl.addEventListener("focus", function () { caricaVie(); });
+  bpCercaEl.addEventListener("input", function () {
+    if (bpSch.viaOn || bpSch.viaGen) bpSpegni();
+    if (bpParoleCerca(bpCercaEl.value).length && vieStato !== "ok") {
+      Promise.resolve(caricaVie()).then(function () { if (lente === "ciclabili") bpRicercaRender(); });
+    }
+    bpRicercaRender();
+  });
+  bpCercaEl.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape" || !(bpCercaEl.value || bpSch.viaOn)) return;
+    ev.stopPropagation();
+    bpCercaEl.value = "";
+    bpSpegni();
+    bpRicercaRender();
+  });
+  bpRisEl.addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest("button.bp-ris");
+    var r = b && bpSch.ris && bpSch.ris[+b.getAttribute("data-i")];
+    if (!r) return;
+    traccia("ciclabili-ricerca", { tipo: r.tipo });   // solo il tipo scelto: mai il testo, il nome o l'id
+    if (r.tipo === "grab") bpSchedaGrab(0, { vola: true });
+    else if (r.tipo === "tratta") bpSeleziona(r.id, true);
+    else bpViaVai(r.via);
+  });
+
+  // ====================================================================
+  // Lente Ciclabili: la timeline. Grafico ISTAT (#bp-grafico, barre dal 2008 all'ultimo anno,
+  // piu' le barre di stima tratteggiate solo se bp.dati.stima non e' vuota), cursore #bp-anno
+  // coi passi dello strato RSM del 2023 (bp.dati.a: "fino al 2016", poi anno per anno; gli
+  // anni con voci "osm": 1, 2023-2025, approssimati) piu' Oggi, tasto #bp-play che li fa scorrere, riga
+  // #bp-anno-testo. La riga usa lo stesso numero ISTAT della barra evidenziata; negli anni OSM
+  // nessuna barra e sotto la riga l'avvertenza #bp-anno-nota (OSM misura il mappato, non il costruito).
+  // Fuori da Oggi la mappa mostra solo la rete dell'anno nel pane bpAnno: verde quella di prima,
+  // amaranto le piste nuove dell'anno (nel primo passo tutto verde); gli strati di oggi escono
+  // (bpAggiornaStrati) e la sezione strati della legenda si attenua (classe in-anno).
+  // Muovere il cursore chiude la scheda aperta; una scheda (tocco, ricerca, link), una via
+  // cercata o una casella degli strati riportano a Oggi (bpTornaOggi).
+  //   bpVaiAnno(passo)  passo: indice nei passi, oppure l'anno (>= 1000) o "oggi". false se non c'e'.
+  // ====================================================================
+  var BP_TL_PASSO = 1300;   // ms fra un anno e l'altro col play
+  var BP_TL_W = 268, BP_TL_TOP = 14, BP_TL_BASE = 76;
+  var BP_TL_BARRA = "#C3D2C8", BP_TL_STIMA = "#8A7F7D", BP_TL_ACCENTO = "#8E001C";
+  var bpGraficoEl = document.getElementById("bp-grafico"), bpAnnoEl = document.getElementById("bp-anno"),
+    bpPlayEl = document.getElementById("bp-play"), bpAnnoTestoEl = document.getElementById("bp-anno-testo"),
+    bpTaccheEl = bpEl.querySelector(".bp-tacche"), bpAnnoNotaEl = document.getElementById("bp-anno-nota"),
+    bpAnnoAnnuncioEl = document.getElementById("bp-anno-annuncio");
+
+  // km ISTAT: una cifra decimale, tolta se zero (284,9; 241)
+  function bpKm1(n) { return bpNumero(n, 0, 1); }
+  // la voce "osm" dell'anno (2023-2025): km_osm = km di piste presenti in OSM a fine anno, in centesimi
+  function bpTlOsm(y, d) {
+    var a = (d || bp.dati).a || [];
+    for (var i = 0; i < a.length; i++) if (a[i].osm && a[i].y === y) return a[i];
+    return null;
+  }
+
+  // A dati arrivati (bpCostruisci): linee dello strato, passi, tacche, cursore pronto.
+  function bpTlPrepara(d) {
+    var anni = {};
+    bpTl.istat = {};
+    (d.istat || []).forEach(function (r) { bpTl.istat[r[0]] = r[1]; });
+    (d.a || []).forEach(function (a) { a.ll = a.c.map(lineaPiatta); anni[a.y] = 1; });
+    bpTl.passi = Object.keys(anni).map(Number).sort(function (x, y) { return x - y; }).concat(["oggi"]);
+    bpTaccheEl.textContent = "";
+    bpTl.passi.forEach(function (y, i) {
+      var s = document.createElement("span");
+      // anni a due cifre anche il primo: "2016" a piena larghezza tocca il "18" accanto a 320 px
+      s.textContent = y === "oggi" ? "Oggi" : String(y).slice(2);
+      s.style.setProperty("--f", String(bpTl.passi.length > 1 ? i / (bpTl.passi.length - 1) : 0));
+      bpTaccheEl.appendChild(s);
+    });
+    bpAnnoEl.max = String(bpTl.passi.length - 1);
+    bpAnnoEl.disabled = bpPlayEl.disabled = bpTl.passi.length < 2;
+    bpTlUI(bpTl.passi.length - 1, d);
+  }
+
+  function bpTlTesto(y, d) {
+    var b = document.createElement("b"), resto;
+    if (y === "oggi") { b.textContent = "Oggi"; resto = ": la rete percorribile, quella in corso e quella prevista"; }
+    else if (bpTlOsm(y, d)) { b.textContent = "Nel " + y; resto = ": " + bpKm1(bpTlOsm(y, d).km_osm / 100) + " km di piste separate in OpenStreetMap"; } else if (y === bpTl.passi[0]) { b.textContent = "Fino al " + y; resto = ": " + bpKm1(bpTl.istat[y]) + " km di rete per ISTAT"; }
+    else { b.textContent = "Nel " + y; resto = ": " + bpKm1(bpTl.istat[y]) + " km di rete per ISTAT. In amaranto le piste aperte nell'anno"; }
+    bpAnnoNotaEl.hidden = !(y !== "oggi" && bpTlOsm(y, d));
+    bpAnnoTestoEl.textContent = "";
+    bpAnnoTestoEl.appendChild(b);
+    bpAnnoTestoEl.appendChild(document.createTextNode(resto));
+  }
+
+  // Il grafico: barre ISTAT piene, stima tratteggiata con l'etichetta "stima"; evidenziata (col
+  // suo numero sopra) la barra dell'anno del cursore. Nessuna a Oggi e negli anni da OpenStreetMap:
+  // li' la riga dice i km di OSM e una barra ISTAT accesa la contraddirebbe.
+  function bpTlGrafico(y, d) {
+    var istat = d.istat || [], stima = d.stima || [], barre = istat.concat(stima), conBarra = !bpTlOsm(y, d);
+    if (!barre.length) { bpGraficoEl.innerHTML = ""; return; }
+    var n = barre.length, bw = BP_TL_W / n, max = 0, s = "", ultimo = istat.length ? istat[istat.length - 1][0] : null;
+    barre.forEach(function (r) { max = Math.max(max, r[1]); });
+    barre.forEach(function (r, i) {
+      var e = i >= istat.length, h = Math.max(1, r[1] / max * (BP_TL_BASE - BP_TL_TOP)), x = i * bw + 1.5, w = Math.max(1, bw - 3);
+      var su = conBarra && r[0] === y, cx = (x + w / 2).toFixed(1), titolo = r[0] + (e ? ", stima: " : ": ") + bpKm1(r[1]) + " km";
+      s += '<rect class="bp-barra' + (e ? " bp-stima" : "") + (su ? " su" : "") + '" data-anno="' + (+r[0]) + '" x="' + x.toFixed(1) +
+        '" y="' + (BP_TL_BASE - h).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="1.5"' +
+        (e ? ' fill="none" stroke="' + (su ? BP_TL_ACCENTO : BP_TL_STIMA) + '" stroke-width="1" stroke-dasharray="2 2"'
+          : ' fill="' + (su ? BP_TL_ACCENTO : BP_TL_BARRA) + '"') + "><title>" + titolo + "</title></rect>";
+      if (su) s += '<text class="bp-valore" x="' + cx + '" y="' + (BP_TL_BASE - h - 4).toFixed(1) + '" text-anchor="middle">' + bpKm1(r[1]) + "</text>";
+    });
+    s += '<line x1="0" y1="' + BP_TL_BASE + '" x2="' + BP_TL_W + '" y2="' + BP_TL_BASE + '" stroke="#D9CFCD" stroke-width="1"/>';
+    var etichette = [];
+    istat.forEach(function (r, i) {
+      if (i === 0 || r[0] === 2016 || r[0] === ultimo) etichette.push([i * bw + bw / 2, String(+r[0]), !stima.length && r[0] === ultimo ? "end" : "middle"]);
+    });
+    // "stima" sopra le barre tratteggiate: sull'asse, accanto all'ultimo anno ISTAT, si leggerebbe
+    // "2024 stima" (le barre di stima non sono mai evidenziate, il valore sopra non c'e')
+    if (stima.length) {
+      var hs = 0;
+      stima.forEach(function (r) { hs = Math.max(hs, r[1] / max * (BP_TL_BASE - BP_TL_TOP)); });
+      s += '<text class="bp-asse" x="' + ((istat.length + stima.length / 2) * bw).toFixed(1) + '" y="' +
+        (BP_TL_BASE - hs - 4).toFixed(1) + '" text-anchor="middle">stima</text>';
+    }
+    etichette.forEach(function (l) {
+      var x = l[2] === "end" ? BP_TL_W : l[0];
+      s += '<text class="bp-asse" x="' + x.toFixed(1) + '" y="' + (BP_TL_BASE + 12) + '" text-anchor="' + l[2] + '">' + l[1] + "</text>";
+    });
+    bpGraficoEl.innerHTML = s;
+    bpGraficoEl.setAttribute("aria-label", "Chilometri di rete ciclabile a Roma per ISTAT" +
+      (istat.length ? ", dal " + istat[0][0] + " al " + ultimo : "") + (stima.length ? ", con la stima fino al " + stima[stima.length - 1][0] : ""));
+  }
+
+  // Cursore, riga, grafico e legenda al passo i (senza toccare la mappa).
+  function bpTlUI(i, d) {
+    var y = bpTl.passi[i];
+    d = d || bp.dati;
+    bpAnnoEl.value = String(i);
+    bpAnnoEl.setAttribute("aria-valuetext", y === "oggi" ? "Oggi" : (i === 0 ? "Fino al " + y : String(y)));
+    bpTlTesto(y, d);
+    bpTlGrafico(y, d);
+    bpEl.classList.toggle("in-anno", y !== "oggi");
+  }
+
+  // La rete dell'anno: tutte le piste fino a quell'anno, le nuove dell'anno in amaranto.
+  function bpTlDisegna(y) {
+    bpTl.strato.clearLayers();
+    if (y === "oggi") return;
+    var vecchie = [], nuove = [], primo = bpTl.passi[0];
+    var o = { renderer: bp.rend.anno, interactive: false, lineCap: "round", lineJoin: "round" };
+    bp.dati.a.forEach(function (a) {
+      if (a.y > y) return;
+      if (a.y === y && y !== primo) nuove.push.apply(nuove, a.ll); else vecchie.push.apply(vecchie, a.ll);
+    });
+    bpTl.strato.addLayer(L.polyline(vecchie.concat(nuove), L.extend({ color: "#FFFFFF", weight: 6, opacity: 0.85 }, o)));
+    if (vecchie.length) bpTl.strato.addLayer(L.polyline(vecchie, L.extend({ color: BP_COLORE.fatte, weight: 2.8, opacity: 0.9 }, o)));
+    if (nuove.length) bpTl.strato.addLayer(L.polyline(nuove, L.extend({ color: BP_TL_ACCENTO, weight: 4.2, opacity: 1 }, o)));
+  }
+
+  function bpTlIndice(passo) {
+    var n = bpTl.passi.length;
+    if (passo === "oggi") return n - 1;
+    if (typeof passo === "number" && passo >= 1000) return bpTl.passi.indexOf(passo);
+    passo = Number(passo);
+    return passo >= 0 && passo < n && passo % 1 === 0 ? passo : -1;
+  }
+  // opz.tieni: non chiudere la scheda (la sta aprendo chi chiama, via bpTornaOggi).
+  function bpVaiAnno(passo, opz) {
+    if (!bp.pronto || lente !== "ciclabili" || bpTl.passi.length < 2) return false;
+    var i = bpTlIndice(passo);
+    if (i < 0) return false;
+    var y = bpTl.passi[i];
+    if (!(opz && opz.tieni)) bpChiudi(false);   // la scheda e la via accesa sono della rete di oggi
+    bp.anno = y;
+    bpTlDisegna(y);
+    bpTlUI(i);
+    bpAggiornaStrati();
+    return true;
+  }
+  function bpTornaOggi() {
+    if (bp.anno === "oggi") return;
+    bpFerma();
+    bpVaiAnno("oggi", { tieni: true });
+  }
+  // Uscita dalla lente: si riparte da Oggi (gli strati li toglie chi chiama).
+  function bpTlReset() {
+    bpFerma();
+    bp.anno = "oggi";
+    bpTl.strato.clearLayers();
+    if (bpTl.passi.length && bp.dati) bpTlUI(bpTl.passi.length - 1);
+    bpAnnoAnnuncioEl.textContent = "";
+  }
+  // Annuncio per i lettori di schermo: solo per un gesto che si ferma (cursore mosso, play fermato
+  // o arrivato in fondo), mai a ogni passo del play. Dice anche l'avvertenza OpenStreetMap, se c'e'.
+  function bpAnnuncia() {
+    bpAnnoAnnuncioEl.textContent = bpAnnoTestoEl.textContent + (bpAnnoNotaEl.hidden ? "" : ". " + bpAnnoNotaEl.textContent);
+  }
+
+  function bpFerma() {
+    if (bpTl.giro) { clearInterval(bpTl.giro); bpTl.giro = null; }
+    bpPlayEl.setAttribute("aria-pressed", "false");
+    bpPlayEl.setAttribute("aria-label", "Fai scorrere gli anni");
+    bpPlayEl.innerHTML = "&#9654;&#xFE0E;";
+  }
+  bpPlayEl.addEventListener("click", function () {
+    if (bpTl.giro) { bpFerma(); bpAnnuncia(); return; }   // fermato a mano: si dice dove
+    if (!bpVaiAnno(0)) return;
+    traccia("ciclabili-timeline", { azione: "play" });   // un avvio = un evento; i passi e lo stop non contano
+    var i = 0;
+    bpPlayEl.setAttribute("aria-pressed", "true");
+    bpPlayEl.setAttribute("aria-label", "Ferma gli anni");
+    bpPlayEl.innerHTML = "&#10074;&#10074;";
+    bpTl.giro = setInterval(function () {
+      i++;
+      if (!bpVaiAnno(i) || i >= bpTl.passi.length - 1) { bpFerma(); bpAnnuncia(); }   // in fondo: si annuncia solo l'arrivo
+    }, BP_TL_PASSO);
+  });
+  // Il cursore si conta una volta per gesto (un trascinamento, una serie di frecce): un nuovo
+  // evento solo dopo 3 secondi senza muoverlo. Niente valore dell'anno nell'evento.
+  var bpCursoreTimer = null;
+  bpAnnoEl.addEventListener("input", function () {
+    if (!bpCursoreTimer) traccia("ciclabili-timeline", { azione: "cursore" });
+    clearTimeout(bpCursoreTimer);
+    bpCursoreTimer = setTimeout(function () { bpCursoreTimer = null; }, 3000);
+    bpFerma();
+    bpVaiAnno(+bpAnnoEl.value);
+    bpAnnuncia();
+  });
+
+  // ====================================================================
+  // Lente Ciclabili: il foglio del telefono. Sotto i 720 px la legenda della lente e' un foglio
+  // dal basso a tre gradini, scritti in data-gradino sulla sezione (il CSS li legge solo li'):
+  //   chiuso  titolo e quattro caselle; l'altezza (--bp-peek) arriva al fondo delle caselle;
+  //   aperto  tutto: maniglia, tocco sul titolo, trascinamento in su, fuoco su un controllo
+  //           che sta sotto il bordo (la ricerca raggiunta da tastiera o lettore di schermo);
+  //   scheda  una scheda aperta (bpApri), alta quanto il contenuto, al massimo 52dvh.
+  // Gesti di gestiFoglio. Chiudere la scheda torna al gradino di prima ("Tutte le piste" dopo
+  // la ricerca torna ad aperto, con la parola); abbassarla (maniglia, trascinamento) la chiude e
+  // lascia il foglio chiuso. Esc abbassa il foglio aperto. L'attribuzione sale sopra il foglio
+  // in ogni gradino (aggiornaCornice osserva la sezione).
+  // ====================================================================
+  var bpManEl = document.getElementById("bp-maniglia");
+  var bpFoglio = { prima: "chiuso" };
+  function bpGradino() { return bpEl.dataset.gradino || "chiuso"; }
+  // Altezza del gradino chiuso: dal bordo del foglio al fondo delle caselle, piu' il margine.
+  function bpMisuraPeek() {
+    if (bpEl.hidden || bpGradino() !== "chiuso" || !mqTelefonoOra()) return;
+    var st = bpEl.querySelector(".bp-strati"), giu = parseFloat(getComputedStyle(bpEl).paddingBottom) || 14;
+    var h = st.getBoundingClientRect().bottom - bpEl.getBoundingClientRect().top + bpEl.scrollTop + giu;
+    if (h > 60) bpEl.style.setProperty("--bp-peek", Math.ceil(h) + "px");
+  }
+  function bpVaiGradino(g) {
+    bpEl.dataset.gradino = g;
+    bpManEl.setAttribute("aria-expanded", String(g !== "chiuso"));
+    bpManEl.setAttribute("aria-label", g === "chiuso" ? "Apri il pannello delle piste" : g === "scheda" ? "Chiudi la scheda" : "Abbassa il pannello delle piste");
+    if (g === "chiuso") { bpEl.scrollTop = 0; bpMisuraPeek(); }
+  }
+  function bpAbbassa() {
+    if (bpSch.tipo) { bpFoglio.prima = "chiuso"; bpChiudiScheda(); }
+    else bpVaiGradino("chiuso");
+  }
+  bpManEl.addEventListener("click", function () {
+    if (bpGradino() === "chiuso") bpVaiGradino("aperto"); else bpAbbassa();
+  });
+  gestiFoglio(bpEl, {
+    alto: function () { return bpGradino() !== "chiuso"; },
+    alza: function () { bpVaiGradino("aperto"); },
+    abbassa: bpAbbassa,
+    chiudi: function () {},   // il foglio della lente non si chiude del tutto: resta il gradino chiuso
+    scorre: function () { return bpEl; },
+    // sul cursore degli anni e sul play il dito fa altro
+    salta: function (el) { return !!(el.closest && el.closest("#bp-anno, #bp-play")); }
+  });
+  // Chiuso: un tocco sul foglio fuori dalle caselle lo apre (come la scheda d'area bassa).
+  bpEl.addEventListener("click", function (ev) {
+    if (!mqTelefonoOra() || bpGradino() !== "chiuso" || lente !== "ciclabili") return;
+    if (ev.target.closest && ev.target.closest("label, input, button, a")) return;
+    bpVaiGradino("aperto");
+  });
+  // Chiuso: il fuoco su un controllo sotto il bordo (la ricerca, la timeline) apre il foglio.
+  bpEl.addEventListener("focusin", function (ev) {
+    if (!mqTelefonoOra() || bpGradino() !== "chiuso" || lente !== "ciclabili") return;
+    var t = ev.target;
+    if (t === bpManEl || (t.closest && t.closest(".bp-strati"))) return;
+    bpVaiGradino("aperto");
+    // a foglio salito, il controllo dentro la parte visibile scorrendo solo il foglio (non la pagina)
+    setTimeout(function () {
+      if (bpGradino() !== "aperto" || document.activeElement !== t) return;
+      var r = t.getBoundingClientRect(), b = bpEl.getBoundingClientRect();
+      if (r.bottom > b.bottom - 8) bpEl.scrollTop += r.bottom - b.bottom + 16;
+    }, 320);
+  });
+  registraStrato(56, function () { return lente === "ciclabili" && !bpSch.tipo && bpGradino() === "aperto" && mqTelefonoOra(); }, function () {
+    var dentro = bpEl.contains(document.activeElement);
+    bpVaiGradino("chiuso");
+    if (dentro) focalizza(bpManEl);
+  });
+  if (window.ResizeObserver) new ResizeObserver(function () { bpMisuraPeek(); }).observe(bpEl.querySelector(".bp-strati"));
+  window.addEventListener("resize", bpMisuraPeek);
+
+  // ====================================================================
+  // Lente 15 minuti: dove i servizi essenziali NON sono a 15 minuti a piedi.
   // Esagoni abitati di 250 m (copertura/copertura.json, da prepara_copertura_15_minuti.py)
   // coi minuti a piedi fino al nido, all'infanzia, alla primaria, alla media, alla farmacia
   // e al parco piu' vicini: colorato se ne manca almeno uno. La salute (Case della Comunita'
   // e pronto soccorso) e' nel file ma non colora: e' lontana per tre romani su quattro.
-  // Lo strato c'e' a Roma e nel municipio; si spegne con un'area aperta, coi 15 minuti
-  // accesi e in 3D. Un tocco su una zona colorata apre la sua scheda (copTocco), da cui
-  // partono i 15 minuti dal punto.
+  // Lo strato c'e' a Roma e nel municipio; con un'area aperta restano solo gli esagoni
+  // dentro l'area (la legenda si nasconde); si spegne coi 15 minuti accesi e in 3D. Un
+  // tocco su una zona colorata apre la sua scheda e porta la mappa li' (copApriScheda,
+  // copVola), da cui partono i 15 minuti dal punto. Su desktop la zona sotto il mouse si
+  // contorna (copHover).
   // ====================================================================
   var COP_ICONA = { parchi: "parchi_e_aree_gioco" };   // chiave del file -> categoria del registro
   var COP_CORTO = { nido: "Nido", infanzia: "Infanzia", primaria: "Primaria", media: "Media", farmacie: "Farmacia", parchi: "Parco" };
   var COP_FUORI = { salute: true };                    // nel file, fuori dal colore
-  var cop = { dati: null, idx: null, ess: [], tot: 0, filtro: "", acceso: true, strato: null, sel: null, ancora: null };
+  var cop = { dati: null, idx: null, ess: [], tot: 0, filtro: "", acceso: true, strato: null, sel: null, ancora: null, area: null, pathScelto: null, hover: null };
+  var COP_ZOOM_ZONA = 15;   // zoom del volo sulla zona toccata: l'esagono e i vicini si leggono
   var copEl = document.getElementById("copertura"), copStriscia = document.getElementById("cop-striscia");
   map.createPane("coperturaPane");
   map.getPane("coperturaPane").style.zIndex = 401;     // sopra le aree, sotto il velo del municipio (402)
@@ -4599,6 +6254,30 @@
     }
     return out;
   }
+  function copCentro(i) {
+    var e = cop.dati.esagono, q = cop.dati.celle[i * cop.passo], r = cop.dati.celle[i * cop.passo + 1];
+    return L.latLng(e.lat0 + e.lato * 1.5 * r / e.ky, e.lon0 + e.lato * Math.sqrt(3) * (q + r / 2) / e.kx);
+  }
+  // Anelli dell'area aperta (poligono o multipoligono, buchi compresi) e test pari-dispari:
+  // un punto e' dentro se attraversa un numero dispari di lati.
+  function copAnelli(layer) {
+    var out = [];
+    (function giu(a) { if (!a || !a.length) return; if (a[0] instanceof L.LatLng) out.push(a); else a.forEach(giu); })(layer.getLatLngs());
+    return out;
+  }
+  function copDentroArea(ll) {
+    var a = cop.area;
+    if (!a) return true;
+    if (!a.bounds.contains(ll)) return false;
+    var dentro = false, x = ll.lng, y = ll.lat;
+    a.anelli.forEach(function (ring) {
+      for (var k = 0, j = ring.length - 1; k < ring.length; j = k++) {
+        var yi = ring[k].lat, yj = ring[j].lat;
+        if ((yi > y) !== (yj > y) && x < (ring[j].lng - ring[k].lng) * (y - yi) / (yj - yi) + ring[k].lng) dentro = !dentro;
+      }
+    });
+    return dentro;
+  }
   // Coordinate assiali dell'esagono (a punta in alto) che contiene il punto: come esagono_di nello script.
   function copQR(ll) {
     var e = cop.dati.esagono, x = (ll.lng - e.lon0) * e.kx, y = (ll.lat - e.lat0) * e.ky;
@@ -4608,15 +6287,19 @@
     if (dq > dr && dq > ds) q = -r - s; else if (dr > ds) r = -q - s;
     return q + "," + r;
   }
-  // Minuti della cella i per categoria (indice nel file); le categorie che mancano col filtro.
-  function copMinuti(i, j) { return cop.dati.celle[i * cop.passo + 3 + j]; }
+  // Metri a piedi della cella i per categoria (indice nel file, formato v2: q, r, abitanti,
+  // dx, dy, metri...); le categorie che mancano col filtro (oltre soglia_m). La quota conta
+  // tutte le celle; si colorano (e si toccano) solo quelle da abitanti_min in su.
+  function copMetri(i, j) { return cop.dati.celle[i * cop.passo + 5 + j]; }
+  function copColorata(i) { return cop.dati.celle[i * cop.passo + 2] >= cop.dati.abitanti_min && copMancano(i).length > 0; }
   function copMancano(i) {
     var out = [];
     cop.ess.forEach(function (j) {
-      if ((!cop.filtro || cop.dati.categorie[j] === cop.filtro) && copMinuti(i, j) > cop.dati.soglia) out.push(j);
+      if ((!cop.filtro || cop.dati.categorie[j] === cop.filtro) && copMetri(i, j) > cop.dati.soglia_m) out.push(j);
     });
     return out;
   }
+  function copMinutiDi(m) { return Math.max(1, Math.ceil(m / cop.dati.vel)); }
 
   function copCarica() {
     if (!VERSIONI.copertura) { document.getElementById("fonte-copertura").hidden = true; return; }
@@ -4624,7 +6307,7 @@
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
     }).then(function (d) {
-      cop.dati = d; cop.passo = 3 + d.categorie.length; cop.idx = new Map();
+      cop.dati = d; cop.passo = 5 + d.categorie.length; cop.idx = new Map();
       d.categorie.forEach(function (k, j) { if (!COP_FUORI[k]) cop.ess.push(j); });
       for (var i = 0; i * cop.passo < d.celle.length; i++) {
         cop.idx.set(d.celle[i * cop.passo] + "," + d.celle[i * cop.passo + 1], i);
@@ -4642,11 +6325,12 @@
   }
 
   function copDisegna() {
+    copHoverMostra(undefined);
     var anelli = [], ab = 0, n = cop.dati.celle.length / cop.passo;
     for (var i = 0; i < n; i++) {
       if (!copMancano(i).length) continue;
-      anelli.push([copEsagono(cop.dati.celle[i * cop.passo], cop.dati.celle[i * cop.passo + 1])]);
       ab += cop.dati.celle[i * cop.passo + 2];
+      if (copColorata(i) && (!cop.area || copDentroArea(copCentro(i)))) anelli.push([copEsagono(cop.dati.celle[i * cop.passo], cop.dati.celle[i * cop.passo + 1])]);
     }
     cop.strato.setLatLngs(anelli);
     var pct = cop.tot ? Math.round(ab / cop.tot * 100) : 0;
@@ -4656,51 +6340,116 @@
     document.getElementById("cop-striscia-testo").innerHTML = (cop.filtro ? escapeHtml(cosa) : "Mancano servizi a 15 minuti") + " · <b>" + pct + "%</b>";
   }
 
-  function copApplicabile() {
-    return !!cop.dati && !q15.attivo && !selectedEntry && !presentazioneOn && !document.body.classList.contains("vista-3d-on");
+  // Strato: a Roma, nel municipio e dentro l'area aperta. Legenda: solo senza un'area aperta.
+  function copStratoOk() {
+    return !!cop.dati && lente === "15" && !q15.attivo && !presentazioneOn && !document.body.classList.contains("vista-3d-on");
   }
+  function copApplicabile() { return copStratoOk() && !selectedEntry; }
   // Ricalcola cosa si vede: chiamata dagli osservatori su body e scheda (selezione, 15
   // minuti, 3D) e dai comandi della legenda. Idempotente: tocca le classi solo se cambiano.
   function copAggiorna() {
     if (!cop.dati) return;
-    var ok = copApplicabile(), su = ok && cop.acceso, b = document.body;
+    var ok = copApplicabile(), su = copStratoOk() && cop.acceso, b = document.body;
+    // area aperta cambiata: si ridisegnano solo i suoi esagoni, il suo bordo resta pieno
+    if (su && selectedEntry && tourAttivo()) su = false;   // la guida racconta l'area, non gli esagoni
+    var area = su && selectedEntry ? selectedEntry.layer : null;
+    if ((cop.area && cop.area.layer) !== area) {
+      cop.area = area ? { layer: area, bounds: area.getBounds(), anelli: copAnelli(area) } : null;
+      // nell'area la legenda e' nascosta: un filtro resterebbe invisibile, si torna su Tutti
+      if (area && cop.filtro) {
+        cop.filtro = "";
+        document.querySelectorAll("#cop-conta button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-cat") === "")); });
+      }
+      copDisegna();
+    }
+    var path = area && area._path || null;
+    if (cop.pathScelto !== path) {
+      if (cop.pathScelto) cop.pathScelto.classList.remove("cop-scelta");
+      if (path) path.classList.add("cop-scelta");
+      cop.pathScelto = path;
+    }
     if (su !== map.hasLayer(cop.strato)) { if (su) cop.strato.addTo(map); else map.removeLayer(cop.strato); }
     if (b.classList.contains("cop-on") !== su) b.classList.toggle("cop-on", su);
     if (b.classList.contains("cop-mostrata") !== ok) b.classList.toggle("cop-mostrata", ok);
     copEl.hidden = !ok;
     copEl.classList.toggle("spento", !cop.acceso);
-    copStriscia.hidden = !su;
-    cartiglioEl.classList.toggle("con-cop", su);
+    copStriscia.hidden = !(ok && su);
+    cartiglioEl.classList.toggle("con-cop", ok && su);
+    if (!su) copHoverMostra(undefined);
     if (!su && cop.sel && schedaSrv.aperta) chiudiSchedaServizio();
   }
   function copMostra() { cop.acceso = true; copAggiorna(); }
 
   // Tocco sulla mappa: se cade su una zona colorata apre la sua scheda e ferma la scelta dell'area.
   function copTocco(ll) {
-    if (!cop.dati || !cop.acceso || !copApplicabile() || tourAttivo()) return false;
-    var i = cop.idx.get(copQR(ll));
-    if (i === undefined || !copMancano(i).length) return false;
+    var i = copIndiceToccabile(ll);
+    if (i === undefined) return false;
     copApriScheda(i, ll);
     return true;
   }
+  // La zona colorata sotto il punto, se si puo' toccare ora (con un'area aperta, solo le sue).
+  function copIndiceToccabile(ll) {
+    if (!cop.dati || !cop.acceso || !copStratoOk() || tourAttivo()) return undefined;
+    var i = cop.idx.get(copQR(ll));
+    if (i === undefined || !copColorata(i) || (cop.area && !copDentroArea(copCentro(i)))) return undefined;
+    return i;
+  }
+  // Desktop: la zona sotto il mouse si contorna, cosi' si capisce che si tocca e quale.
+  function copHoverMostra(i) {
+    if (i === undefined || (cop.sel && cop.sel.copIndice === i)) {
+      if (cop.hover) { map.removeLayer(cop.hover); cop.hover = null; }
+      return;
+    }
+    if (cop.hover && cop.hover.copIndice === i) return;
+    var anello = copEsagono(cop.dati.celle[i * cop.passo], cop.dati.celle[i * cop.passo + 1]);
+    if (!cop.hover) cop.hover = L.polygon(anello, { renderer: copRenderer, pane: "coperturaPane", color: "#1C2024", weight: 1.5, opacity: 0.85, fillColor: "#1C2024", fillOpacity: 0.12, interactive: false });
+    else cop.hover.setLatLngs(anello);
+    cop.hover.copIndice = i;
+    if (!map.hasLayer(cop.hover)) cop.hover.addTo(map);
+  }
+  if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+    var copHoverLL = null, copHoverRaf = 0;
+    map.on("mousemove", function (ev) {
+      copHoverLL = ev.latlng;
+      if (!copHoverRaf) copHoverRaf = requestAnimationFrame(function () {
+        copHoverRaf = 0;
+        copHoverMostra(copHoverLL && !schedaSrv.aperta ? copIndiceToccabile(copHoverLL) : undefined);
+      });
+    });
+    map.on("mouseout zoomstart", function () { copHoverLL = null; copHoverMostra(undefined); });
+  }
+  // Volo sulla zona toccata: zoom da quartiere (mai indietro) e l'esagono fuori dalla scheda,
+  // sotto il riquadro su desktop, sopra il foglio dal basso su telefono.
+  function copVola(centro) {
+    var z = Math.max(map.getZoom(), COP_ZOOM_ZONA), h = schedaSrvEl.offsetHeight || 0, alto = map.getSize().y, dy;
+    if (suMobile()) {
+      // al centro della striscia libera fra la barra in alto e il foglio dal basso
+      var mr = map.getContainer().getBoundingClientRect(), barra = barraEl.getBoundingClientRect();
+      var su = Math.max(0, (barra.height ? barra.bottom : mr.top) - mr.top), giu = Math.min(alto, window.innerHeight - h - mr.top);
+      dy = Math.round(alto / 2 - (su + Math.max(su + 40, giu)) / 2);
+    } else dy = -Math.round(Math.min(h, alto * 0.45) / 2);
+    var dest = map.unproject(map.project(centro, z).add([0, dy]), z);
+    if (menoMoto()) map.setView(dest, z, { animate: false });
+    else map.flyTo(dest, z, { duration: 0.8 });
+  }
 
-  function copMinutiTesto(m) { return m >= cop.dati.oltre ? "oltre 1 ora" : m + "′"; }
+  function copMinutiTesto(m) { return m >= cop.dati.oltre_m ? "oltre 1 ora" : copMinutiDi(m) + "′"; }
   function copHtmlScheda(i) {
     var d = cop.dati, mancano = [], ci = [];
-    cop.ess.forEach(function (j) { (copMinuti(i, j) > d.soglia ? mancano : ci).push(j); });
+    cop.ess.forEach(function (j) { (copMetri(i, j) > d.soglia_m ? mancano : ci).push(j); });
     var nome = function (j) { return SERVIZI_SINGOLARI[COP_ICONA[d.categorie[j]] || d.categorie[j]] || d.categorie[j]; };
     var h = '<div class="ss-testa"><span class="ss-cat">A piedi in 15 minuti</span></div>';
     h += '<h2 id="scheda-servizio-titolo" tabindex="-1">' + (mancano.length === 1 ? "Manca 1 servizio" : "Mancano " + mancano.length + " servizi") +
       " su " + cop.ess.length + "</h2>";
     h += '<ul class="cop-lista">' + mancano.map(function (j) {
       var k = d.categorie[j];
-      return "<li>" + q15Icona(COP_ICONA[k] || k) + "<span>" + escapeHtml(nome(j)) + "</span><b>" + copMinutiTesto(copMinuti(i, j)) + "</b></li>";
+      return "<li>" + q15Icona(COP_ICONA[k] || k) + "<span>" + escapeHtml(nome(j)) + "</span><b>" + copMinutiTesto(copMetri(i, j)) + "</b></li>";
     }).join("") + "</ul>";
     if (ci.length) h += '<p class="ss-riga">Entro 15 minuti: ' + escapeHtml(ci.map(function (j) { return nome(j).toLowerCase(); }).join(", ")) + ".</p>";
     var js = d.categorie.indexOf("salute");
     if (js >= 0) {
-      var ms = copMinuti(i, js);
-      h += '<p class="ss-riga">Casa della Comunità o pronto soccorso: ' + (ms >= d.oltre ? "oltre un'ora a piedi" : "a " + q15Minuti(ms) + " a piedi") + ".</p>";
+      var ms = copMetri(i, js);
+      h += '<p class="ss-riga">Casa della Comunità o pronto soccorso: ' + (ms >= d.oltre_m ? "oltre un'ora a piedi" : "a " + q15Minuti(copMinutiDi(ms)) + " a piedi") + ".</p>";
     }
     var ab = d.celle[i * cop.passo + 2], circa = ab >= 100 ? Math.round(ab / 50) * 50 : ab;
     h += '<p class="ss-riga ss-det">Circa ' + formattaNumero(circa) + " abitanti in questa zona di 250 metri</p>";
@@ -4713,7 +6462,9 @@
     var anello = copEsagono(cop.dati.celle[i * cop.passo], cop.dati.celle[i * cop.passo + 1]);
     var centro = L.latLng((anello[1][0] + anello[4][0]) / 2, (anello[0][1] + anello[3][1]) / 2);
     if (schedaSrv.aperta) chiudiSchedaServizio();
+    copHoverMostra(undefined);
     cop.sel = L.polygon(anello, { renderer: copRenderer, pane: "coperturaPane", color: "#1C2024", weight: 2.5, opacity: 1, fill: false, interactive: false }).addTo(map);
+    cop.sel.copIndice = i;
     cop.ancora = L.marker(centro, { icon: L.divIcon({ className: "cop-ancora", iconSize: [2, 2] }), interactive: false, keyboard: false }).addTo(map);
     apriSchedaServizio({ categoria: "copertura" }, ll, cop.ancora.getElement(), {
       html: copHtmlScheda(i),
@@ -4724,6 +6475,7 @@
         if (cop.ancora) { map.removeLayer(cop.ancora); cop.ancora = null; }
       }
     });
+    if (schedaSrv.aperta) copVola(centro);
   }
 
   document.getElementById("cop-conta").addEventListener("click", function (ev) {
@@ -4753,6 +6505,8 @@
     osserva.observe(document.body, { attributes: true, attributeFilter: ["class"] });
     osserva.observe(document.getElementById("info-panel"), { attributes: true, attributeFilter: ["class"] });
   })();
+  // Entrando nella lente 15 minuti gli esagoni si vedono, anche se erano stati nascosti.
+  registraLente("15", function () { cop.acceso = true; });
 
   // --- Vista d'insieme (inquadratura iniziale, focalizzata su Roma) ---
   function vistaInsieme() {
@@ -4879,6 +6633,8 @@
     }
     document.getElementById("cartiglio-nome").textContent = nome;
     document.getElementById("cartiglio-meta").innerHTML = meta;
+    var cifre = document.getElementById("cartiglio-cifre");
+    if (st) riempiCifreMunicipio(cifre, s.arabo, true); else { cifre.textContent = ""; cifre.hidden = true; }
   }
   municipioSelect.addEventListener("change", aggiornaCartiglio);
 
@@ -4916,7 +6672,7 @@
   // Classi sul body (cornice-scheda, cornice-foglio, cornice-alta) e quota del tasto
   // posizione, ricalcolate a ogni cambio di scheda, fogli e 15 minuti (osservatori, cosi'
   // nessun percorso esistente deve ricordarsi di chiamarla).
-  var corniceRaf = 0;
+  var corniceRaf = 0, attribuzioneEl = document.getElementById("attribution");
   function aggiornaCornice() {
     if (corniceRaf) return;
     corniceRaf = requestAnimationFrame(function () {
@@ -4928,15 +6684,22 @@
       var foglio = tel && (livelliEl.classList.contains("aperto") || !!(sp && sp.classList.contains("foglio-su")) || !!(ssv && ssv.classList.contains("aperta")));
       var scheda = tel && info.classList.contains("visible") && getComputedStyle(info).display !== "none";
       var q15su = tel && q15p.classList.contains("visible") && getComputedStyle(q15p).display !== "none";
+      var bpSu = tel && lente === "ciclabili" && !bpEl.hidden;   // il foglio della lente Ciclabili
       b.classList.toggle("cornice-foglio", foglio);
       b.classList.toggle("cornice-scheda", scheda);
-      var fondo = 0, alta = foglio;
+      var fondo = 0, alta = foglio, attrSu = 0;
       if (tel && !foglio) {
         if (q15su) fondo = q15p.offsetHeight;
         else if (scheda) { fondo = info.offsetHeight; alta = info.classList.contains("scheda-alta"); }
+        else if (bpSu) { fondo = bpEl.offsetHeight; alta = bpEl.dataset.gradino === "aperto"; }
         else if (getComputedStyle(cartiglioEl).display !== "none")
           fondo = cartiglioEl.offsetHeight + (parseFloat(getComputedStyle(cartiglioEl).bottom) || 26);
+        // La scheda e il pannello dei 15 minuti stanno sul fondo, dove c'e' la riga
+        // dell'attribuzione: la riga sale sopra di loro ("© OpenStreetMap" sempre visibile,
+        // lo chiede la licenza) e il tasto posizione sopra la riga.
+        if (q15su || scheda || bpSu) { attrSu = fondo; fondo += attribuzioneEl.offsetHeight; }
       }
+      attribuzioneEl.style.bottom = attrSu ? Math.round(attrSu) + "px" : "";
       b.classList.toggle("cornice-alta", tel && alta);
       document.getElementById("map-wrap").style.setProperty("--fondo-comandi", Math.round(fondo + 10) + "px");
     });
@@ -4948,9 +6711,10 @@
       if (el) osserva.observe(el, { attributes: true, attributeFilter: ["class", "hidden"] });
     });
     osserva.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    osserva.observe(bpEl, { attributes: true, attributeFilter: ["class", "hidden", "data-gradino"] });
     if (window.ResizeObserver) {
       var ro = new ResizeObserver(aggiornaCornice);
-      ["info-panel", "q15-panel", "cartiglio"].forEach(function (id) { ro.observe(document.getElementById(id)); });
+      ["info-panel", "q15-panel", "cartiglio", "lente-ciclabili"].forEach(function (id) { ro.observe(document.getElementById(id)); });
     }
   })();
   collocaCornice();
@@ -4988,19 +6752,41 @@
     var lat = parseFloat(m[1]), lng = parseFloat(m[2]);
     return (isFinite(lat) && isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) ? L.latLng(lat, lng) : null;
   }
+  // #copertura e' anche l'id della legenda degli esagoni: il browser fa scorrere la pagina (e i
+  // contenitori) fin li', su telefono dentro il foglio Livelli, fuori schermo. La mappa non
+  // scorre mai: si torna in cima, subito e dopo il caricamento (lo scorrimento all'ancora puo'
+  // arrivare dopo questo script).
+  function annullaSaltoAncora(h) {
+    var el = document.getElementById(h);
+    function su() {
+      for (var x = el && el.parentElement; x; x = x.parentElement) if (x.scrollTop) x.scrollTop = 0;
+      if (window.scrollY || window.scrollX) window.scrollTo(0, 0);
+    }
+    su();
+    requestAnimationFrame(su);
+    if (document.readyState !== "complete") window.addEventListener("load", function () { setTimeout(su, 0); }, { once: true });
+  }
   // Apre cio' che dice l'hash: area, via o 15 minuti. All'avvio (avvio = true) la 2D e'
   // ancora in volo e le aree si aprono senza zoom animato; in navigazione si riallinea
   // lo stato a quello dell'hash.
   function apriDaHash(h, avvio) {
     if (!h) {
-      if (!avvio) { if (q15.attivo) q15Disattiva(); if (selectedEntry) deseleziona(); }
+      if (!avvio) { if (q15.attivo) q15Disattiva(); if (selectedEntry) deseleziona(); vaiLente("quartieri", { daHash: true }); }
       return;
     }
     if (/^(3d(\/|$)|presentazione$)/.test(h)) return;
-    // #copertura: la prima vista coi suoi esagoni (ci arriva il tasto dei 15 minuti della 3D).
-    if (h === "copertura") {
+    // #copertura: la lente dei 15 minuti, coi suoi esagoni (ci arrivano il tasto Mappa di
+    // /15-minuti e il tasto dei 15 minuti della 3D). #ciclabili (anche =grab, =<tratta>): la
+    // lente delle piste, che legge da se' il resto dell'hash.
+    if (h === "copertura" || /^ciclabili(=|$)/.test(h)) {
       if (!avvio) { if (q15.attivo) q15Disattiva(); if (selectedEntry) deseleziona(); }
-      copMostra();
+      // a lente gia' aperta la scheda dell'hash la apre (o la chiude) bpDaHash; entrando nella
+      // lente la apre il suo aggancio, a dati arrivati
+      var giaCiclabili = lente === "ciclabili";
+      vaiLente(h === "copertura" ? "15" : "ciclabili", { daHash: true });
+      if (giaCiclabili && h !== "copertura") bpDaHash(h);
+      if (h === "copertura") copMostra();
+      annullaSaltoAncora(h);
       return;
     }
     if (/^15=/.test(h)) {
@@ -5025,6 +6811,7 @@
     if (h.indexOf("via=") === 0) {
       var nomeVia = h.slice(4);
       if (avvio) arrivoSuVia = true; else if (q15.attivo) q15Disattiva();
+      if (!avvio) vaiLente("quartieri", { daHash: true });
       // Si aspetta anche che l'inquadratura iniziale finisca: Leaflet ignora una
       // fitBounds chiesta durante un'animazione di zoom (fitBounds senza moveend: timeout).
       var mappaFerma = avvio ? new Promise(function (ok) { map.once("moveend", ok); setTimeout(ok, 700); }) : null;
@@ -5038,6 +6825,8 @@
     var e = entries.filter(function (x) { return String(x.feature.properties.codice) === h; })[0];
     if (e) {
       if (!avvio && q15.attivo) q15Disattiva();
+      // un'area dal link si apre in Quartieri
+      if (lente !== "quartieri") vaiLente("quartieri", { daHash: true });
       if (selectedEntry !== e) selezionaEntry(e, false);
     }
   }
@@ -5056,6 +6845,7 @@
     else if (/^3d\/municipio-\d+$/.test(h)) tipo = "municipio";
     else if (h === "3d") tipo = "3d";
     else if (h === "presentazione" || h === "copertura") tipo = h;
+    else if (/^ciclabili(=|$)/.test(h)) tipo = "ciclabili";
     else if (entryDiCodice(h.replace(/^3d\//, ""))) tipo = "area";
     else tipo = "altro";
     try { window.MAPPA_TRACCIA("link-condiviso", { tipo: tipo }); } catch (e) {}
@@ -5752,6 +7542,7 @@
 
   function avviaTour() {
     if (tourOn) return;
+    if (lente !== "quartieri") vaiLente("quartieri", { silenzioso: true });   // la guida racconta Quartieri
     rimuoviIngresso(); // il tour resta identico a oggi: niente buio/velatura durante il percorso
     tourFocusPrec = document.activeElement;
     tourOn = true;
@@ -5828,7 +7619,7 @@
   // che gira sincrono piu' sopra: chi arriva su un'area precisa non vuole essere istruito.
   // Lo stesso vale per #via=, #15= (anche se il punto e' scartato), #presentazione e #3d.
   (function () {
-    var arrivatoConDeepLink = !!selectedEntry || arrivoSuVia || arrivoSu15 || presentazioneAttivaDaHash() || /^#3d(\/|$)/.test(location.hash);
+    var arrivatoConDeepLink = !!selectedEntry || arrivoSuVia || arrivoSu15 || presentazioneAttivaDaHash() || /^#(3d(\/|$)|copertura$|ciclabili(=|$))/.test(location.hash);
     map.whenReady(function () {
       window.MAPPA_INTRO.poi(function () {   // la guida aspetta la fine dell'intro
         setTimeout(function () {
@@ -6326,12 +8117,13 @@
     var s = schedaSrv, el = schedaSrvEl;
     if (!props || (tourAttivo() && !tour3D)) return;   // la guida della 3D ne apre una lei
     // statistiche: la categoria di un servizio del registro (2D e 3D passano tutte da qui);
-    // la scheda di una zona della prima vista (opz.html) non e' un servizio
+    // la scheda di una zona della lente 15 minuti (opz.html) non e' un servizio
     if (!(opz && opz.html) && Object.prototype.hasOwnProperty.call(SERVIZI_PER_CHIAVE, props.categoria)) traccia("servizio", { tipo: props.categoria });
+    if (s.aperta && s.opz && s.opz.chiusa) { var prec0 = s.prec; chiudiSchedaServizio(); s.prec = prec0; }
     if (s.aperta) spegniAncoraScheda();
-    else s.prec = el.contains(document.activeElement) ? null : document.activeElement;
+    else if (!s.prec) s.prec = el.contains(document.activeElement) ? null : document.activeElement;
     s.props = props; s.ll = latlng; s.ancora = ancora || null; s.opz = opz || null; s.aperta = true;
-    // opz.html: una scheda che non e' di un servizio (la zona della prima vista), col suo titolo
+    // opz.html: una scheda che non e' di un servizio (la zona della lente 15 minuti), col suo titolo
     schedaSrvCorpo.innerHTML = s.opz && s.opz.html ? s.opz.html : htmlSchedaServizio(props);
     el.setAttribute("aria-label", s.opz && s.opz.etichetta ? s.opz.etichetta : (SERVIZI_SINGOLARI[props.categoria] || props.categoria) + ": " + nomeServizio(props));
     el.setAttribute("aria-hidden", "false");
@@ -6869,6 +8661,7 @@
     if (presentazioneOn) return;
     if (tourOn) chiudiTour();
     if (q15.attivo) q15Disattiva();
+    if (lente !== "quartieri") vaiLente("quartieri", { daHash: true });   // la presentazione gira sulle aree
     presentazioneOn = true;
     presentazioneGen++;
     presentazioneCreaDOM();
@@ -6912,7 +8705,14 @@
   // Lo stesso vale per un cambio di hash a mano o con avanti e indietro: la 3D aperta
   // governa il proprio hash.
   function riapriAreaDaHash() {
-    if (document.body.classList.contains("vista-3d-on")) return;
+    if (document.body.classList.contains("vista-3d-on")) {
+      // una lente scelta dall'hash a 3D aperta: la 3D si chiude (aggancio.js, stesso evento),
+      // poi la lente si apre in 2D
+      if (/^(copertura$|ciclabili(=|$))/.test(leggiHash())) setTimeout(function () {
+        if (!document.body.classList.contains("vista-3d-on")) apriDaHash(leggiHash(), false);
+      }, 0);
+      return;
+    }
     apriDaHash(leggiHash(), false);
   }
   window.addEventListener("hashchange", function () {
