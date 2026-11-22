@@ -46,6 +46,11 @@
      nella 2D. Inset, freccia nord e "A piedi in 15 minuti" sono coperti dalla 3D: via del tutto,
      cosi' posizionaServiziPanel non li conta e le caselle hanno l'altezza della mappa. */
   body.vista-3d-on #servizi-panel { z-index: 1060; }
+  /* Lente 15 minuti in 3D: il pannello dei 15 minuti della 2D sopra la 3D, come la scheda */
+  body.vista-3d-on #q15-panel { z-index: 1060; }
+  /* Lente Ciclabili in 3D: la legenda della lente (strati, scheda, ricerca, timeline) sopra la 3D;
+     su telefono il foglio ha gia' il suo z-index, piu' alto */
+  body.vista-3d-on #lente-ciclabili { z-index: 1060; }
   body.vista-3d-on #inset, body.vista-3d-on #northarrow, body.vista-3d-on #q15-toggle { display: none; }
   /* Desktop: la legenda della 2D resta sopra la 3D con le sole piste ciclabili (casella,
      chiave e avviso): municipi e tipi la 3D li mostra da se'. Su telefono la legenda sta nel

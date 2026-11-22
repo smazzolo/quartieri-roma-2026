@@ -63,8 +63,15 @@
 
 /* Etichette delle aree: la pillola .area-label della 2D; nel municipio portano il numero
    dei servizi accesi (stesso disco amaranto dei grappoli) e portano dentro l'area. */
-.v3d-etichetta { z-index: 1; transition: opacity 0.2s ease; }
+.v3d-etichetta { z-index: 1; transition: opacity 0.2s ease, visibility 0s; }
 .v3d-in-moto .v3d-etichetta { opacity: 0; transition-duration: 0.12s; }
+/* Dissolvenze delle etichette sulla pillola (> span): sull'elemento del marcatore MapLibre
+   scrive opacity in linea, che vince su ogni classe. In uscita (v3d-esce, tolta dopo 200 ms),
+   in entrata (v3d-entra, tolta al fotogramma dopo) e coperta da un'altra (v3d-coperta,
+   disponiEtichette): visibility "hidden" arriva a dissolvenza finita. */
+.v3d-etichetta > span { transition: opacity 0.2s ease; }
+.v3d-etichetta.v3d-esce > span, .v3d-etichetta.v3d-entra > span, .v3d-etichetta.v3d-coperta > span { opacity: 0; pointer-events: none !important; }
+.v3d-etichetta.v3d-coperta { transition: opacity 0.2s ease, visibility 0s linear 0.2s; }
 .v3d-etichetta.v3d-cliccabile > span { pointer-events: auto; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .v3d-conta {
   display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px;
@@ -74,11 +81,11 @@
 .v3d-conta[hidden] { display: none; }
 /* Targhette dei municipi (Roma): la stessa pillola col numero romano; sotto il mouse prende
    il colore del municipio (--mun), come le sue aree che si schiariscono. */
-.v3d-targa > span { gap: 5px; font-size: 12.5px; transition: background-color 0.15s ease, border-color 0.15s ease; }
+.v3d-targa > span { gap: 5px; font-size: 12.5px; transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.2s ease; }
 .v3d-targa-nome { font-style: normal; font-weight: 600; }
 .v3d-targa.v3d-su > span { background: var(--mun); border-color: var(--mun); color: #1C2024; }
 @media (max-width: 720px) { .v3d-targa > span { font-size: 11px; padding: 1px 6px; } }
-@media (prefers-reduced-motion: reduce) { .v3d-etichetta, .v3d-in-moto .v3d-etichetta { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .v3d-etichetta, .v3d-in-moto .v3d-etichetta, .v3d-etichetta > span { transition: none; } }
 
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .v3d-reset { top: 60px; }

@@ -8,6 +8,12 @@ La mappa è online su [romaquartieri.it](https://romaquartieri.it/).
 
 ## Novità
 
+Con la versione del 22 novembre 2026:
+
+- la 3D su una base vettoriale (OpenFreeMap): attorno all'area aperta la città vera, con strade, nomi ed edifici in rilievo, e gli edifici dell'area che salgono con lei
+- i 15 minuti e la lente Ciclabili anche in 3D, senza tornare in 2D: i quartieri restano come confini leggeri sopra la città
+- una navigazione più fluida in 2D e in 3D: niente veli chiari, colori a scatto o sfarfallii nei passaggi, e meno dati scaricati all'apertura
+
 Con le versioni dal 5 al 14 novembre 2026:
 
 - la pagina `/15-minuti`, con la classifica delle aree per quanto si raggiunge a piedi, e la copertura a esagoni accesa sulla mappa (vedi "La città dei 15 minuti")
@@ -198,7 +204,55 @@ Il codice è sotto licenza MIT (vedi `LICENSE`). I dati, le librerie e i font ha
 
 ## Mappa di base
 
-La mappa di base usa le tile di OpenStreetMap (`tile.openstreetmap.org`), con la dicitura © OpenStreetMap contributors. L'indirizzo delle tile compare in due punti: nel template `mappa-quartieri.template.html` per la vista 2D e in `vista-3d/vista-3d.js` per la 3D (che accetta anche un valore in `window.MAPPA_TILE_URL`). Il server pubblico di OpenStreetMap è pensato per un uso leggero: una visita genera decine di richieste (circa 28 in 2D, circa 87 in 3D), quindi se il traffico cresce conviene passare a un fornitore di tile con un piano adatto. Per farlo si cambia l'indirizzo in entrambi i punti e si aggiorna l'elenco degli host consentiti nell'header Content-Security-Policy-Report-Only, che in `build.py` (funzione `config_vercel`) cita `https://tile.openstreetmap.org`.
+La 2D usa le tile raster di OpenStreetMap (`tile.openstreetmap.org`), con la dicitura © OpenStreetMap contributors. L'indirizzo sta nel template `mappa-quartieri.template.html` (`window.MAPPA_TILE_URL`). Il server pubblico di OpenStreetMap è pensato per un uso leggero (circa 28 richieste per visita in 2D): se il traffico cresce conviene passare a un altro fornitore.
+
+La 3D usa le tile vettoriali di OpenFreeMap (`tiles.openfreemap.org`: gratis, senza chiave, dati OpenStreetMap nello schema OpenMapTiles), con lo stile "Liberty" adattato da noi:
+
+- lo stile originale sta in `vendor/openfreemap/liberty.json`, con licenze e provenienza accanto;
+- il build lo adatta con `stile_base_3d` (`build.py`) e lo scrive dentro `dist/3d/vista-3d.js` al posto del marcatore `/*<<BASE_3D>>*/null`;
+- l'adattamento mette i nomi in italiano e in Montserrat, toglie il rilievo Natural Earth, i nomi di località e i confini di OpenStreetMap e le fermate dei bus fra i luoghi, e mette gli edifici in rilievo con l'altezza di OpenStreetMap;
+- i glifi Montserrat delle etichette stanno in `vendor/glifi/` (come sono fatti in `vendor/glifi/LEGGIMI.md`) e il build li copia in `dist/3d/glifi/`. Le icone dei luoghi arrivano dallo sprite di OpenFreeMap.
+
+Uso del suolo, strade e acqua stanno sotto le tessere di Roma e dei municipi. Nell'area la tessera sale, più bassa di prima (`AREA_PARETE` in `vista-3d/vista-3d.js`), e attorno la città ha gli edifici in rilievo. Sul tetto c'è la stessa base vista dall'alto: una seconda mappa MapLibre nascosta (una per apertura della 3D, una foto alla volta) la disegna sul riquadro dell'area, e la sua immagine diventa la carta del tetto, con la via e le piste dipinte sopra (`fotografa`). Gli edifici dell'area salgono con la tessera: la stessa mappa nascosta ne raccoglie piante e altezze dalle tile di zoom 14 (`raccogliEdifici`), si tengono quelli tutti dentro il contorno e lo strato `edifici-tetto` li estrude sopra il tetto, alla quota della tessera (un feature-state scritto a ogni fotogramma con le pareti). Le zone più grandi, oltre nove blocchi di tile, restano col tetto piatto. Con `TESSERA_AREA = false` l'area non sale: resta la città vera a terra, coi nomi delle vie, il bordo amaranto e la via o le piste disegnate a terra.
+
+### Passaggi senza scatti in 3D
+
+La regola: in 3D niente cambia colore o compare di colpo, e nessun passaggio riscrive un'espressione di stile (MapLibre rifarebbe tutte le tessere della sorgente).
+
+- **Fuori Roma.** La maschera è il mondo con un buco per pezzo del contorno di Roma (l'unione dei municipi, `contorno_unione` in `build.py`, nel template come `ROMA_CONTORNO`). Con un buco per municipio i buchi si toccavano e la triangolazione copriva pezzi di Roma di chiaro.
+- **Tetto.** Finché la carta non c'è, il tetto è il fondo crema velato del colore del municipio, lo stesso tono della carta finita; la carta entra sfumando in 150 ms (`CARTA_MIX`). Il tetto si disegna prima delle pareti, così la faccia di cima del blocco non traspare.
+- **Tessere che salgono e scendono** (area, uscente, municipio, Roma): sotto i 2 m non si disegnano; sopra, l'opacità sale sui primi 120 m (`SFUMA_M`, `sfuma`; al più metà della quota d'arrivo per le aree basse da vicino).
+- **Modi degli strati delle aree.** Le espressioni di `aree-fill`, `aree-retino`, `aree-linea` e `aree-linea-lente` si scrivono una volta sola (`espressioni`). La lente piatta e l'accenno sotto gli edifici dell'area sono fattori uguali per tutte le aree, scritti come feature-state (`q` e `a`, `fattoreAree`, 300 ms).
+- **Dalla 2D alla 3D.** La camera nasce piatta sul riquadro che la 2D guardava (`vista2D` di `Vista3D.apri`) e da lì si inclina verso la selezione. La base resta coperta dal fondo, edifici compresi, finché le sue tile non ci sono (`scopriBase`, al più 4 s).
+- **Dalla 3D alla 2D.** In Quartieri la 2D riparte dal punto che la 3D guardava (`chiudi3d`, senza animazione); i 15 minuti hanno il loro inquadramento.
+- **Nomi delle aree.** I nomi escono ed entrano sfumando, anche quelli coperti da un altro (`v3d-esce`, `v3d-entra`, `v3d-coperta`, sulla pillola: sull'elemento del marcatore MapLibre scrive l'opacità in linea). Nel cambio d'area i nomi delle aree vicine a entrambe restano dove sono.
+- **Link e indietro.** Un link `#3d/<area>` (o municipio, o Roma) a 3D aperta ci porta la 3D, anche dalla lente Ciclabili. L'indietro del browser dalla 3D alla voce della 2D lasciata col tasto 3D porta alla 2D la scelta fatta in 3D, come il tasto 2D (`hashIngresso` in `aggancio.js`).
+
+### Prestazioni della 3D
+
+- Le estrusioni sono opache: edifici della base `#E7E0D8` pieno (il tono di prima, `#E6DFD7` al 90% sul fondo), Roma in rilievo a 1. Sotto 1 MapLibre disegna in due passate (profondità e colore): nella lente 15 minuti circa +20% di fotogrammi.
+- I passaggi di visibilità e di Roma in rilievo animano solo le aree nel riquadro del passaggio (`riquadroPassaggio`: la vista di adesso e quella d'arrivo, rifatto ogni 6 fotogrammi); le altre vanno subito al valore finale. La visibilità va a passi di 1/50.
+- I servizi si rifanno 180 ms dopo la fine di uno zoom (`zoomFinito`), riusano i marcatori dei segni che restano (`chiaveSegno`: si aggiornano misura e posto) e la spinta cerca le coppie in ordine di x, non tutte.
+- `quota()` gira a ogni movimento: offset e `data-quota` si riscrivono solo quando cambiano.
+- La sorgente della base chiede tile solo dentro i limiti della camera (`bounds` = `limiti` in `stileBase`): inclinata, MapLibre chiedeva le tile d'orizzonte fino a 44-45°N, sotto la maschera.
+- La mappa nascosta del tetto (`fotografa`) tiene al più 24 tile, a riposo ha la tela di 1x1 px, e per raccogliere gli edifici accende solo lo strato degli edifici.
+
+### Le lenti in 3D
+
+Il selettore "Cosa vuoi vedere" resta sopra la 3D. Quartieri è la 3D di sempre (tessere, municipi, aree). 15 minuti resta in 3D: la 3D passa alla modalità piatta e il calcolo è quello della 2D, acceso come in 2D, col suo pannello sopra la 3D (a piedi o in bici, l'elenco, "Filtra i servizi" su telefono). Anche Ciclabili resta in 3D, nella stessa modalità piatta, con la legenda della lente sopra la 3D.
+
+La modalità piatta è una sola per tutte le lenti (`entraLente` in `vista-3d/vista-3d.js`): le tessere scendono a terra, riempimenti e retini delle aree vanno a zero e i contorni delle aree passano a quelli sottili e neutri (`aree-linea-lente`, coi filtri per tipo) con una dissolvenza (il fattore `q`, vedi sopra), i confini dei municipi restano quelli di sempre, i nomi delle aree sono uno strato di testo discreto (`lente-nomi`), e si accende la base vera: strade, edifici in rilievo, nomi delle vie, dell'acqua e delle stazioni. Le piste accese stanno a terra. Il tocco sulla mappa non sceglie aree. La selezione resta da parte: uscendo dalla lente la 3D torna dov'era, con la sua camera, la tessera e la scheda.
+
+Nei 15 minuti il tocco sulla 3D (o il segnaposto trascinato) chiama `q15Piazza` della 2D; punto, strade e servizi della 2D arrivano alla 3D da `quindiciA3D` (`aggancio.js`) e si disegnano a terra, sotto gli edifici: le strade sottili come in 2D, l'alone largo su una tela sola stesa a terra (con le linee di MapLibre i tratti sovrapposti si scurirebbero), le icone e i grappoli dei servizi come nell'area. La camera vola inclinata sul calcolo, fuori dal pannello. La Leaflet coperta ha lo stesso calcolo: tornando in 2D i 15 minuti sono già lì, sullo stesso punto, e dalla 2D coi 15 minuti accesi il tasto 3D apre la lente sullo stesso punto. L'hash è `#3d/15` senza punto e `#3d/15=lat,lon` (`,bici` in bici); in 2D resta `#15=`.
+
+In Ciclabili la lente resta quella della 2D (`lenteSegna`): pannello, caselle degli strati, scheda, ricerca e timeline, accesi anche sulla Leaflet coperta. Le piste arrivano alla 3D da `biciplanA3D` (template, riassegnata in `aggancio.js`) e si disegnano a terra con `Vista3D.biciplan`: percorribili (OSM), in corso, previste e GRAB coi colori e gli spessori della 2D (un poco più larghi da vicino), le caselle che li accendono, la scheda aperta con le sue linee accese e il resto attenuato, la via cercata. Le piste stanno sotto gli edifici in rilievo: MapLibre disegna le linee a terra col test di profondità, quindi un edificio davanti copre il tratto dietro di lui comunque le si ordini, e da sopra si vede la città vera. Le piste di Quartieri (la casella della legenda) nella lente si spengono, sono già fra le percorribili. Il tocco sulla 3D porta la tratta del Biciplan più vicina entro 9 px (poi la linea di OSM) e apre la stessa scheda della 2D; a vuoto la chiude. La timeline è della 2D: un anno diverso da Oggi torna in 2D, con la lente e l'anno. Il tasto 2D lascia la 2D nella lente, sul punto che la 3D guardava; dalla 2D nella lente il tasto 3D parte da ciò che la 2D guardava. Un'area scelta dall'elenco o dalla ricerca, Esc (a scheda chiusa) e "Quartieri" riportano la 3D di prima. L'hash è `#3d/ciclabili`, `#3d/ciclabili=grab` o `#3d/ciclabili=<tratta>`; in 2D resta `#ciclabili`.
+
+Per una lente nuova in 3D:
+
+- in `aggancio.js`, `lenteIn3D` deve rispondere `true` per il suo nome (oggi `quartieri`, `15` e `ciclabili`), e la lente entra con `Vista3D.lente(nome, { tocco, margini })`: `tocco({ lng, lat })` riceve i tocchi sulla mappa (nella lente Ciclabili anche `pista`), `margini()` dice quanti px della 3D coprono i pannelli della 2D (la camera della lente li evita, `paddingLente`; `marginiLente(pannello)` li calcola); esce con `Vista3D.lente("quartieri")`;
+- in `vista-3d.js` gli strati della lente si creano una volta in `aggiungiLayer`, sotto `S.primaSopra` (sotto edifici e nomi), si accendono e spengono in `stileLente` (o in una funzione come `bpStile`; colori, larghezze ed espressioni restano quelli della creazione, cambiano solo visibilità, opacità costanti o feature-state) e si riempiono con una funzione come `quindici` o `biciplan` (sorgenti già create, `setData`), vuotata in `esciLente` e nel passaggio da una lente piatta all'altra (`entraLente`).
+
+Gli host delle tile vanno anche nell'header Content-Security-Policy-Report-Only (`csp_report_only` in `build.py`): `https://tile.openstreetmap.org` per la 2D, `https://tiles.openfreemap.org` per la 3D.
 
 ## Uso su telefono
 

@@ -20,6 +20,9 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%238E001C'/%3E%3Cpath d='M32 10 52 22v20L32 54 12 42V22z' fill='none' stroke='%23C9A24A' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M12 22 32 34 52 22M32 34v20' fill='none' stroke='%23C9A24A' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <title>Quartieri di Roma 2026</title>
+<!-- La base della 3D (OpenFreeMap): la connessione si apre mentre la pagina si scarica.
+     Niente preload di MapLibre o del modulo: su 3G rubano banda alla pagina. -->
+<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <script>
   // Modello di tile condiviso da 2D e 3D (un solo punto da cambiare per un altro fornitore).
   window.MAPPA_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
@@ -95,6 +98,10 @@
   * { box-sizing: border-box; }
   :focus-visible { outline: 2px solid var(--amaranto); outline-offset: 2px; border-radius: 4px; }
   .leaflet-container :focus-visible { outline-offset: 1px; }
+  /* I poligoni delle aree hanno tabindex -1 (fuori dal Tab) ma il clic li mette a fuoco: l'anello
+     del fuoco disegnerebbe il loro riquadro sulla mappa (blu di Chrome, amaranto dopo un tasto),
+     e coi 15 minuti accesi il fuoco ci resta sopra. Da tastiera non ci si arriva: niente anello. */
+  .leaflet-container path.leaflet-interactive[tabindex="-1"]:focus { outline: none; }
   button:focus-visible, [role=button]:focus-visible, .leaflet-bar a:focus-visible { outline: 2px solid var(--amaranto); outline-offset: 2px; }
   html, body {
     margin: 0; padding: 0; height: 100%;
@@ -311,7 +318,9 @@
     background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
     padding: 16px 18px 17px; box-shadow: var(--shadow-lg);
     width: 288px; max-width: calc(100vw - 28px);
-    max-height: calc(100% - 28px); overflow-y: auto;   /* finestre basse: la scheda scorre, non esce */
+    /* finestre basse: la scheda scorre, non esce, e resta sotto "Vista d'insieme" (top 58px,
+       alto ~34px) e il selettore delle lenti: 14px in fondo + 102px in cima. */
+    max-height: calc(100% - 116px); overflow-y: auto;
     opacity: 0; visibility: hidden; transform: translateY(8px); pointer-events: none;
     transition: opacity 0.24s var(--ease), transform 0.24s var(--ease), visibility 0s linear 0.24s;
   }
@@ -555,6 +564,7 @@
     background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm);
     padding: 8px 8px 6px; box-shadow: var(--shadow); width: 128px;
   }
+  #inset.inset-ceduto { display: none; }   /* desktop basso: lascia il posto ai Servizi (posizionaServiziPanel) */
   #inset svg { width: 100%; height: auto; display: block; }
   #inset .muni-shape { fill: var(--bg-sink); stroke: var(--line); stroke-width: 0.6; transition: fill 0.2s var(--ease); }
   #inset .muni-shape.on { fill: var(--amaranto); }
@@ -615,12 +625,19 @@
   #att-ciclabili { display: none; }
   body.lente-ciclabili #att-ciclabili { display: inline; }
   body.lente-ciclabili #att-quartieri { display: none; }
+  #attribution .att-3d { display: none; }
+  body.vista-3d-on #attribution .att-3d { display: inline; }
   @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) { #attribution button { text-decoration: underline; text-underline-offset: 2px; padding: 6px 0; margin: -6px 0; } }
   /* Sotto i 340 px la riga non ci sta: va su due righe bilanciate invece di tagliare
      "© OpenStreetMap", che la licenza vuole sempre visibile, e il cartiglio sale. */
   @media (max-width: 339px) {
     html body #attribution { white-space: normal; text-overflow: clip; text-wrap: balance; line-height: 1.35; }
     html body #cartiglio { bottom: 38px; }
+  }
+  /* In 3D su telefono la riga porta anche OpenFreeMap e non ci sta in una: due righe
+     bilanciate, come sotto i 340 px, invece di tagliare le fonti. */
+  @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
+    html body.vista-3d-on #attribution { white-space: normal; text-overflow: clip; text-wrap: balance; line-height: 1.35; }
   }
 
   /* ---------- Area labels ---------- */
@@ -669,11 +686,24 @@
      (createPane("fooPane") -> "leaflet-foo-pane"), da qui i nomi senza "Pane" sotto. */
   #map.ingresso-instant .leaflet-tile-pane,
   #map.ingresso-instant .leaflet-ingressoVelo-pane path,
-  #map.ingresso-instant .leaflet-ingressoConfine-pane path { transition: none !important; }
+  #map.ingresso-instant .leaflet-ingressoConfine-pane path,
+  #map.ingresso-instant .leaflet-overlay-pane path.leaflet-interactive { transition: none !important; }
+  /* Colore delle aree: sfuma invece di scattare (soglia dello zoom vicino, hover, scheda
+     chiusa insieme al buio che si spegne). */
+  #map .leaflet-overlay-pane path.leaflet-interactive { transition: fill-opacity .25s ease; }
+  /* Volo di selezione: durante il flyToBounds l'SVG delle aree e della maschera e' solo
+     scalato (bordi sfocati e spessi, poi lo scatto al ridisegno). Le aree si attenuano e
+     tornano a volo finito, gia' ridisegnate; il cursore fermo non accende le aree che gli
+     passano sotto (classe in-volo, la mettono e tolgono avviaIngresso e azzeraIngresso). */
+  #map .leaflet-overlay-pane, #map .leaflet-mask-pane { transition: opacity .18s ease; }
+  #map.in-volo .leaflet-overlay-pane, #map.in-volo .leaflet-mask-pane { opacity: var(--opacita-volo, .5); }
+  #map.in-volo .leaflet-overlay-pane path.leaflet-interactive,
+  #map.in-volo .leaflet-servizi-pane .leaflet-interactive { pointer-events: none !important; }
   @keyframes ingresso-nome { from { opacity: 0; transform: translate(-50%, -50%) scale(0.85); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
   .area-label.ingresso-entra > span { animation: ingresso-nome .32s ease both; }
   @media (prefers-reduced-motion: reduce) {
     #map .leaflet-tile-pane, #map .leaflet-ingressoVelo-pane path { transition: none !important; }
+    #map .leaflet-overlay-pane path.leaflet-interactive, #map .leaflet-overlay-pane, #map .leaflet-mask-pane { transition: none !important; }
     .area-label.ingresso-entra > span { animation: none !important; }
   }
 
@@ -831,7 +861,7 @@
     #info-panel #info-azioni #info-q15-btn:hover { border-color: var(--amaranto); color: var(--amaranto); }
     #info-panel #info-azioni #info-q15-btn svg { width: 14px; height: 14px; }
     #info-panel #info-azioni #info-q15-btn[hidden] { display: none; }
-    #info-panel { bottom: 30px; max-height: calc(100% - 44px); width: 250px; }
+    #info-panel { bottom: 30px; max-height: calc(100% - 132px); width: 250px; }   /* sotto "Vista d'insieme" */
     /* largo quanto basta per "Scuole dell'infanzia" e "Vita di quartiere" su una riga */
     #servizi-panel { max-width: 188px; }
   }
@@ -1436,7 +1466,11 @@
        scheda d'area, che tirati su arrivano sotto la barra e la coprono (in 2D la scheda ha lo
        stesso 1000 e viene dopo nel DOM); in 3D sopra la mappa (1050) e l'attribuzione (1055),
        sotto la scheda (1060). L'avviso scende sotto di lei. */
-    #lenti { top: 62px; left: 10px; right: 10px; max-width: none; z-index: 1000; box-shadow: var(--shadow-sm); }
+    #lenti { top: 62px; left: 10px; right: 10px; max-width: none; z-index: 1000; box-shadow: var(--shadow-sm);
+      transition: opacity .2s var(--ease), visibility 0s linear .2s; }
+    /* Scheda alta o foglio fin sotto la barra: le lenti escono intere (aggiornaCornice), mai tagliate. */
+    body.lenti-coperte #lenti { opacity: 0; visibility: hidden; pointer-events: none; }
+    body:not(.lenti-coperte) #lenti { transition: opacity .2s var(--ease), visibility 0s; }
     body.vista-3d-on #lenti { z-index: 1056; }
     #lenti .lenti-etichetta { display: none; }
     #lenti button { flex: 1 1 0; min-width: 0; min-height: 40px; padding: 0 6px; font-size: 13px; }
@@ -1501,7 +1535,7 @@
     /* Fogli dal basso (Livelli; Servizi riusa le stesse classi). */
     .foglio {
       display: flex; flex-direction: column; position: absolute; left: 0; right: 0; bottom: 0; z-index: 1120;
-      max-height: calc(100% - 64px); background: var(--panel); border-radius: 16px 16px 0 0;
+      max-height: calc(100% - 64px - var(--attr-h, 18px)); background: var(--panel); border-radius: 16px 16px 0 0;
       box-shadow: 0 -12px 40px oklch(0.24 0.04 25 / 0.22);
       transform: translateY(105%); visibility: hidden;
       transition: transform 0.28s var(--ease), visibility 0s linear 0.28s;
@@ -1557,7 +1591,7 @@
     /* Scheda d'area: bassa di default (tipo, municipio, superficie, nome, tre azioni);
        tirata su (maniglia, tocco sull'intestazione, trascinamento) aggiunge funzione, quota,
        posizione e la griglia dei servizi. Stessa scheda sopra la 3D. */
-    #info-panel { padding: 20px 16px calc(12px + env(safe-area-inset-bottom)) 16px; max-height: calc(100% - 64px); }
+    #info-panel { padding: 20px 16px calc(12px + env(safe-area-inset-bottom)) 16px; max-height: calc(100% - 64px - var(--attr-h, 18px)); }
     #info-panel::before { display: none; }
     #info-panel .close-btn { top: 4px; right: 4px; }
     #info-panel .eyebrow { font-size: 10.5px; padding: 3px 10px; vertical-align: 1px; }
@@ -1595,7 +1629,7 @@
     /* Foglio Servizi: prende il posto della scheda (o del pannello dei 15 minuti), dal basso. */
     #servizi-panel, body.vista-3d-on #servizi-panel {
       display: flex; flex-direction: column; position: absolute; left: 0; right: 0 !important; bottom: 0; top: auto !important;
-      max-width: none; max-height: calc(100% - 64px); z-index: 1120; border: none; border-radius: 16px 16px 0 0;
+      max-width: none; max-height: calc(100% - 64px - var(--attr-h, 18px)); z-index: 1120; border: none; border-radius: 16px 16px 0 0;
       box-shadow: 0 -12px 40px oklch(0.24 0.04 25 / 0.22);
       transform: translateY(105%); visibility: hidden;
       transition: transform 0.28s var(--ease), visibility 0s linear 0.28s;
@@ -1624,7 +1658,7 @@
     /* Scheda del servizio: foglio dal basso che prende il posto della scheda d'area o dei
        15 minuti; testo lungo a capo, il corpo scorre dentro il foglio. */
     #scheda-servizio, #scheda-servizio.aperta {
-      left: 0 !important; right: 0; top: auto !important; bottom: 0; width: 100%; max-width: none; max-height: calc(100% - 64px);
+      left: 0 !important; right: 0; top: auto !important; bottom: 0; width: 100%; max-width: none; max-height: calc(100% - 64px - var(--attr-h, 18px));
       border: none; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 40px oklch(0.24 0.04 25 / 0.22);
       padding: 22px 18px calc(16px + env(safe-area-inset-bottom));
       opacity: 1; transform: translateY(105%);
@@ -2434,7 +2468,7 @@
     </div>
     <p>Progetto indipendente: non &egrave; un servizio di Roma Capitale. Per i confini ufficiali vale la deliberazione n. 150/2026.</p>
     <p>Hai trovato un errore (un confine, una via, un servizio chiuso o spostato)? <a href="https://github.com/urbe-hub/quartieri-roma-2026/issues" target="_blank" rel="noopener">Segnalalo su GitHub</a> o scrivi a <a href="mailto:hello@urbe.build?subject=Segnalazione%20mappa%20quartieri">hello@urbe.build</a>. Codice e dati sono pubblici nel <a href="https://github.com/urbe-hub/quartieri-roma-2026" target="_blank" rel="noopener">repository del progetto</a>.</p>
-    <p>La tua posizione non lascia il dispositivo. Le tessere della mappa di base arrivano dai server di OpenStreetMap, che vedono l'indirizzo IP di chi visita la pagina.</p>
+    <p>La tua posizione non lascia il dispositivo. Le tessere della mappa di base arrivano dai server di OpenStreetMap (in 2D) e di OpenFreeMap (in 3D), che vedono l'indirizzo IP di chi visita la pagina.</p>
     <!-- Statistiche: il build tiene questo blocco solo col link pubblico (build.py, STATISTICHE_LINK_PUBBLICO) -->
     <!--<<STATISTICHE_LINK>>--><p id="ab-statistiche">Contiamo quante persone usano la mappa e cosa cercano, in forma anonima, senza cookie e senza salvare l'indirizzo IP. <a href="<<STATISTICHE_URL>>" target="_blank" rel="noopener">Le statistiche sono pubbliche</a>.</p><!--<</STATISTICHE_LINK>>-->
     <p>Questa mappa permette di esplorare ogni area, cercarla per nome, trovare in quali aree passa una via, filtrare per tipo e per municipio, e conoscere i dati essenziali. La superficie di ciascuna area &egrave; calcolata dalla geometria a piena risoluzione della fonte; le vie vengono dallo stradario di Roma Capitale.</p>
@@ -2442,6 +2476,7 @@
       <div class="ab-fonti-t">Fonti</div>
       <p>Dati: Roma Capitale, geoportale GeoRoma, scaricati a ottobre 2026: deliberazione n. 150/2026 (aree), stradario, Piano dei Servizi, servizi educativi 2025/26, numeri civici. Dati aperti (art. 52, comma 2, del CAD); dove la licenza &egrave; dichiarata &egrave; la <a href="https://creativecommons.org/licenses/by/4.0/deed.it" target="_blank" rel="noopener">CC BY 4.0</a>.</p>
       <p>&copy; OpenStreetMap contributors (<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>): mappa di base, confini dei municipi, posizione di alcuni pronto soccorso, stazioni della metro, fermate del tram, stazioni dei treni, piste ciclabili e reti dei 15 minuti a piedi e in bici. Le reti sono database derivati da OpenStreetMap, sotto la stessa licenza: il metodo per rifarle &egrave; nel repository del progetto.</p>
+      <p>Mappa di base in 3D: tessere vettoriali di <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> (dati OpenStreetMap, schema <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>), con lo stile OSM Liberty adattato da noi (disegno <a href="https://creativecommons.org/licenses/by/4.0/deed.it" target="_blank" rel="noopener">CC BY 4.0</a>).</p>
       <p>Farmacie: anagrafe del Ministero della Salute (<a href="https://www.dati.gov.it/iodl/2.0/" target="_blank" rel="noopener">IODL 2.0</a>) al 30/10/2026, solo quelle attive, con le posizioni dai numeri civici di Roma Capitale. Ministero dell'Istruzione e del Merito (<a href="https://www.dati.gov.it/iodl/2.0/" target="_blank" rel="noopener">IODL 2.0</a>): anagrafe delle scuole statali e paritarie, a.s. 2026/27. Case della comunit&agrave;: monitoraggio AGENAS al 31/12/2025. Pronto soccorso: elenco della Regione Lazio.</p>
       <p id="fonte-copertura">15 minuti: abitanti da GHS-POP 2025, Commissione europea, Joint Research Centre (<a href="https://creativecommons.org/licenses/by/4.0/deed.it" target="_blank" rel="noopener">CC BY 4.0</a>), sommati per esagoni di 250 metri.</p>
       <p id="fonte-ciclabili">Ciclabili: il Biciplan di Roma Servizi per la Mobilit&agrave;, stato a febbraio 2025. La licenza non &egrave; dichiarata e lo usiamo con l'attribuzione. Il piano non risulta ancora approvato con una delibera. Le piste datate fino al 2022 vengono dallo strato di gennaio 2023, sempre di Roma Servizi per la Mobilit&agrave; (<a href="https://creativecommons.org/licenses/by/4.0/deed.it" target="_blank" rel="noopener">CC BY 4.0</a>). I chilometri di rete dal 2008 al 2024 sono di ISTAT, Dati ambientali nelle citt&agrave; (<a href="https://creativecommons.org/licenses/by/4.0/deed.it" target="_blank" rel="noopener">CC BY 4.0</a>), riportati senza modifiche. Lo stato aggiornato e le piste dal 2023 al 2025 vengono da OpenStreetMap (ODbL).</p>
@@ -2500,6 +2535,9 @@
     }) };
   })(/*<<QUARTIERI>>*/);
   var MUNICIPI = /*<<MUNICIPI>>*/;
+  // Il contorno di Roma (unione dei municipi, contorno_unione in build.py): un anello per
+  // pezzo, la maschera fuori Roma della 3D ha un buco solo per pezzo.
+  var ROMA_CONTORNO = /*<<ROMA_CONTORNO>>*/;
   // Il municipio in cifre (data/municipi-in-cifre.json, inlinato dal build): spesa per abitante
   // e progetti PNRR e Giubileo 2025 di ogni municipio, la fonte e il sito dei conti (nome e
   // indirizzo da SITO_CONTI in build.py). Nessuna richiesta a quel sito: solo il link.
@@ -2655,13 +2693,30 @@
   map.getContainer().setAttribute("aria-label", "Mappa dei quartieri di Roma");
 
   // Base unica OpenStreetMap: la Positron di CARTO ora vuole una chiave (2026-10).
-  L.tileLayer(window.MAPPA_TILE_URL, { maxZoom: 19 }).addTo(map);
+  // Le tile servono solo con la 2D a vista: sotto la 3D (aggancio.js, segna) la base esce e
+  // torna al ritorno. All'avvio entra solo se si parte in 2D, con la stessa regola di
+  // aggancio.js: un hash che non e' #3d (area, #via=, #15=, #copertura, #presentazione...),
+  // ?vista=2d, oppure niente WebGL o niente tasto 3D. Senza hash si parte in 3D: niente tile.
+  // updateWhenZooming: false, niente tile alle zoom intermedie dei voli.
+  var baseOSM = L.tileLayer(window.MAPPA_TILE_URL, { maxZoom: 19, updateWhenZooming: false });
+  function base2D(su) {
+    if (su) { if (!map.hasLayer(baseOSM)) baseOSM.addTo(map); }
+    else if (map.hasLayer(baseOSM)) map.removeLayer(baseOSM);
+  }
+  (function () {
+    var h = "";
+    try { h = decodeURIComponent((location.hash || "").replace(/^#/, "")); } catch (e) {}
+    if ((h && !/^3d(?:\/(.+))?$/.test(h)) || /[?&]vista=2d\b/.test(location.search) ||
+        !window.WebGLRenderingContext || !document.getElementById("vista-dd")) base2D(true);
+  })();
   // Maschera fuori-Roma: su OSM (affollato) un bianco leggero.
   function stileMaschera() { return { fillColor: "#ffffff", fillOpacity: 0.58 }; }
   // Fonti per esteso nel pannello "Cos'e'"; qui la riga breve, sempre sulla mappa.
   // "Progetto indipendente" sempre visibile, anche su telefono e da un link diretto, dove il
   // pannello "Cos'e'" non si apre da solo.
-  document.getElementById("attribution").innerHTML = '<span id="att-quartieri">Progetto indipendente &middot; <button type="button" id="att-dati">Dati: Roma Capitale</button><span class="att-altre">, GeoRoma e altre fonti</span> &middot; &copy;&nbsp;<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap<span class="att-altre"> contributors</span></a></span>' +
+  document.getElementById("attribution").innerHTML = '<span id="att-quartieri">Progetto indipendente &middot; <button type="button" id="att-dati">Dati: Roma Capitale</button><span class="att-altre">, GeoRoma e altre fonti</span> &middot; &copy;&nbsp;<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap<span class="att-altre"> contributors</span></a>' +
+    // in 3D la base e' quella vettoriale di OpenFreeMap (schema e stile OpenMapTiles)
+    '<span class="att-3d"> &middot; <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> &copy;&nbsp;<a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a></span></span>' +
     // dentro la lente Ciclabili la riga elenca le tre fonti dei numeri (la scelta e' di CSS: body.lente-ciclabili)
     '<span id="att-ciclabili">Progetto indipendente &middot; <button type="button" id="att-dati-cicl">Dati e fonti</button> &middot; &copy;&nbsp;<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &middot; <a href="https://romamobilita.it/" target="_blank" rel="noopener">Roma Servizi per la Mobilit&agrave;</a> &middot; <a href="https://www.istat.it/note-legali/" target="_blank" rel="noopener">ISTAT</a></span>';
 
@@ -2705,8 +2760,13 @@
       // I poligoni non sono una tappa del Tab: da tastiera si sceglie dall'elenco.
       layer.on("add", function () { var el = layer.getElement && layer.getElement(); if (el) el.setAttribute("tabindex", "-1"); });
       // Col mouse il nome compare al passaggio; sul touch no (il tocco seleziona gia').
-      if (conMouse) layer.bindTooltip(escapeHtml(feature.properties.denominazione), { sticky: true, direction: "top", offset: [0, -10], className: "area-tip", opacity: 1 });
-      layer.on("mouseover", function () { if (layer !== selectedLayer) { layer.setStyle({ fillOpacity: 0.66 }); applicaRetino(layer, feature.properties); } });
+      if (conMouse) {
+        layer.bindTooltip(escapeHtml(feature.properties.denominazione), { sticky: true, direction: "top", offset: [0, -10], className: "area-tip", opacity: 1 });
+        // Sull'area aperta il nome c'e' gia' (etichetta amaranto e scheda): il tooltip lo
+        // ripeterebbe coprendo le etichette vicine.
+        layer.on("tooltipopen", function () { if (layer === selectedLayer || hoverFermo) layer.closeTooltip(); });
+      }
+      layer.on("mouseover", function () { if (layer !== selectedLayer && !hoverFermo) { layer.setStyle({ fillOpacity: 0.66 }); applicaRetino(layer, feature.properties); } });
       layer.on("mouseout", function () { if (layer !== selectedLayer) { quartieriLayer.resetStyle(layer); applicaRetino(layer, feature.properties); } });
     }
   }).addTo(map);
@@ -2714,7 +2774,8 @@
   // municipioLayers: sagoma di ciascun municipio, serve all'ingresso cinematografico
   // (il confine e la velatura seguono il municipio, non l'unione dei suoi quartieri).
   var municipioLayers = {};
-  L.geoJSON(MUNICIPI, { style: function () { return { className: "municipio-line", weight: 1.4, fill: false, interactive: false }; }, onEachFeature: function (f, layer) { municipioLayers[String(f.properties.municipio)] = layer; } }).addTo(map);
+  // Stesso SVG delle aree (padding 0.5): nei pan lunghi il bordo non si taglia prima del ridisegno.
+  L.geoJSON(MUNICIPI, { style: function () { return { renderer: renderer, className: "municipio-line", weight: 1.4, fill: false, interactive: false }; }, onEachFeature: function (f, layer) { municipioLayers[String(f.properties.municipio)] = layer; } }).addTo(map);
 
   // --- Retino diagonale per le Zone Funzionali (SVG pattern) ---
   var patternsPronti = false;
@@ -2764,7 +2825,7 @@
     });
     var world = [[85, -180], [85, 180], [-85, 180], [-85, -180]];
     var ms = stileMaschera();
-    maskLayer = L.polygon([world].concat(holes), { pane: "maskPane", stroke: false, fill: true, fillColor: ms.fillColor, fillOpacity: ms.fillOpacity, interactive: false });
+    maskLayer = L.polygon([world].concat(holes), { pane: "maskPane", renderer: L.svg({ pane: "maskPane", padding: 0.5 }), stroke: false, fill: true, fillColor: ms.fillColor, fillOpacity: ms.fillOpacity, interactive: false });
   }
   function aggiornaMaschera() {
     if (maskLayer && !map.hasLayer(maskLayer)) maskLayer.addTo(map);
@@ -2881,20 +2942,25 @@
     return [latlngs];
   }
 
+  // Un renderer SVG per pane con padding 0.5 (il default e' 0.1): nei pan lunghi il velo,
+  // l'ombra e il confine non mostrano il bordo tagliato prima del ridisegno a fine pan.
+  var rendererVelo = L.svg({ pane: "ingressoVeloPane", padding: 0.5 });
+  var rendererOmbra = L.svg({ pane: "ingressoOmbraPane", padding: 0.5 });
+  var rendererConfine = L.svg({ pane: "ingressoConfinePane", padding: 0.5 });
   function creaVelo(focusLayer) {
     var world = [[85, -180], [85, 180], [-85, 180], [-85, -180]];
     var buchi = anelliEsterni(focusLayer.getLatLngs());
-    return L.polygon([world].concat(buchi), { pane: "ingressoVeloPane", stroke: false, fill: true, fillColor: TESSERA.veloColore, fillOpacity: 0, interactive: false });
+    return L.polygon([world].concat(buchi), { pane: "ingressoVeloPane", renderer: rendererVelo, stroke: false, fill: true, fillColor: TESSERA.veloColore, fillOpacity: 0, interactive: false });
   }
   function creaOmbra(focusLayer) {
     // Stessa struttura (anche i buchi) del layer selezionato: e' il suo ritaglio di carta.
     // Il riempimento serve solo come sagoma per il filtro, che ne tiene l'ombra esterna:
     // dentro resta trasparente e le strade dell'area si leggono.
-    return L.polygon(focusLayer.getLatLngs(), { pane: "ingressoOmbraPane", stroke: false, fill: true, fillColor: "#1C2024", fillOpacity: 1, interactive: false });
+    return L.polygon(focusLayer.getLatLngs(), { pane: "ingressoOmbraPane", renderer: rendererOmbra, stroke: false, fill: true, fillColor: "#1C2024", fillOpacity: 1, interactive: false });
   }
   function creaConfine(focusLayer) {
     var anelli = anelliEsterni(focusLayer.getLatLngs());
-    return L.polyline(anelli, { pane: "ingressoConfinePane", color: AMARANTO, weight: 3, opacity: 1, lineCap: "round", lineJoin: "round", interactive: false });
+    return L.polyline(anelli, { pane: "ingressoConfinePane", renderer: rendererConfine, color: AMARANTO, weight: 3, opacity: 1, lineCap: "round", lineJoin: "round", interactive: false });
   }
 
   // feDropShadow via attributo filter="url(#...)": a differenza del filter CSS
@@ -2958,11 +3024,28 @@
 
   // Ferma qualunque sequenza in volo (timer, rAF) senza toccare le classi/i layer:
   // usata prima di ricostruire da zero (nuovo ingresso, uscita, interruzione).
-  function azzeraIngresso() {
+  // Da un'area all'altra: velo, ombra e confine vecchi sfumano in ~200 ms mentre parte il
+  // volo, invece di sparire in un frame. Escono dai riferimenti subito (il nuovo ingresso
+  // costruisce i suoi) e si tolgono a sfumatura finita; con meno movimento, subito.
+  var SFUMA_VECCHIO_MS = 200;
+  function congedaLayerIngresso() {
+    var vecchi = [veloLayer, ombraLayer, confineLayer].filter(Boolean);
+    veloLayer = ombraLayer = confineLayer = null;
+    if (!vecchi.length) return;
+    if (menoMoto()) { vecchi.forEach(function (l) { map.removeLayer(l); }); return; }
+    vecchi.forEach(function (l) {
+      var p = l._path; if (!p) return;
+      p.style.transition = "opacity " + SFUMA_VECCHIO_MS + "ms ease";
+      p.style.opacity = "0";
+    });
+    setTimeout(function () { vecchi.forEach(function (l) { map.removeLayer(l); }); }, SFUMA_VECCHIO_MS + 30);
+  }
+  function azzeraIngresso(sfuma) {
     ingressoGen++; azzeraTimersIngresso();
     if (ingressoRaf) { cancelAnimationFrame(ingressoRaf); ingressoRaf = 0; }
     ingressoInCorso = false;
-    pulisciLayerIngresso();
+    elMappa.classList.remove("in-volo");
+    if (sfuma) congedaLayerIngresso(); else pulisciLayerIngresso();
   }
 
   // Costruisce subito il buio/velatura/ombra/confine nel loro stato finale, senza
@@ -2992,7 +3075,9 @@
     if (ingressoRaf) { cancelAnimationFrame(ingressoRaf); ingressoRaf = 0; }
     ingressoInCorso = false;
     var gen = ingressoGen, t0 = performance.now();
-    if (veloLayer._path) { veloLayer._path.style.transition = "fill-opacity .2s ease"; veloLayer._path.setAttribute("fill-opacity", "0"); }
+    // .25s come il fill-opacity delle aree: l'area che si chiude torna al suo colore insieme
+    // al buio che si spegne (mai per un attimo la cosa piu' chiara della mappa).
+    if (veloLayer._path) { veloLayer._path.style.transition = "fill-opacity .25s ease"; veloLayer._path.setAttribute("fill-opacity", "0"); }
     if (confineLayer && confineLayer._path) confineLayer._path.style.opacity = "0";
     (function passo(t) {
       if (gen !== ingressoGen) return;
@@ -3071,7 +3156,9 @@
     // Selezioni fatte coi 15 minuti accesi: si inquadra e basta, niente buio ne' servizi
     // (q15 e' gia' dichiarata ma puo' non essere ancora assegnata al primo deep link).
     if (q15 && q15.attivo) { try { map.fitBounds(bounds, opzioni); } catch (x) {} return; }
-    azzeraIngresso();
+    azzeraIngresso(true);
+    chiudiTooltipAree();
+    hoverFermo = conMouse;
     // Durante il volo non restano marker e conteggi del focus precedente.
     aggiornaServiziFocus(null);
     var gen = ingressoGen;
@@ -3090,14 +3177,43 @@
     try { serviziZoomPrevisto = map._getBoundsCenterZoom(bounds, opzioni).zoom; } catch (x) { serviziZoomPrevisto = null; }
     ingressoTimeout(function () { aggiornaServiziFocus(ambitoDiFocusLayer(focusLayer)); }, 650);
     try {
+      elMappa.classList.add("in-volo");
+      // Rete: se il volo non emette moveend (mappa gia' li'), le aree tornano comunque.
+      ingressoTimeout(function () { elMappa.classList.remove("in-volo"); }, 1400);
       map.flyToBounds(bounds, estendi(opzioni, { duration: 1 }));
     } catch (x) {
+      elMappa.classList.remove("in-volo");
       try { map.fitBounds(bounds, opzioni); } catch (y) {}
       ingressoInCorso = false; costruisciStatoFinale(focusLayer); rilanciaEtichette(false);
       return;
     }
-    map.once("moveend", function () { if (gen === ingressoGen) { serviziZoomPrevisto = null; sequenzaAnimata(focusLayer, gen); } });
+    map.once("moveend", function () {
+      if (gen !== ingressoGen) return;
+      elMappa.classList.remove("in-volo");
+      serviziZoomPrevisto = null; sequenzaAnimata(focusLayer, gen);
+    });
   }
+  // Nessun nome al cursore rimasto aperto da prima del volo (desktop).
+  function chiudiTooltipAree() {
+    if (!conMouse) return;
+    quartieriLayer.eachLayer(function (l) { if (l.isTooltipOpen && l.isTooltipOpen()) l.closeTooltip(); });
+  }
+  // Cursore fermo dopo una selezione: la mappa gli scorre sotto, ma l'area che ci finisce
+  // non si accende e non apre il nome finche' il mouse non si muove davvero (Chrome manda
+  // un mouseover sintetico a fine volo, a cursore immobile). Al primo moto vero l'area
+  // sotto il cursore riprende l'hover normale.
+  var hoverFermo = false, mouseX = -1, mouseY = -1;
+  if (conMouse) document.addEventListener("mousemove", function (e) {
+    var mosso = Math.abs(e.clientX - mouseX) + Math.abs(e.clientY - mouseY) > 2;
+    mouseX = e.clientX; mouseY = e.clientY;
+    if (!hoverFermo || !mosso) return;
+    hoverFermo = false;
+    var sotto = document.elementFromPoint(e.clientX, e.clientY);
+    if (!sotto || !sotto.classList || !sotto.classList.contains("leaflet-interactive")) return;
+    for (var i = 0; i < entries.length; i++) {
+      if (entries[i].layer._path === sotto) { entries[i].layer.fire("mouseover", { latlng: map.mouseEventToLatLng(e), originalEvent: e }); break; }
+    }
+  }, { capture: true, passive: true });
 
   // Interruzione: un click, un tocco, la rotella o un tasto durante la sequenza
   // portano subito allo stato finale (mai un'animazione lasciata a meta').
@@ -3141,6 +3257,7 @@
     if (lente === "ciclabili") vaiLente("quartieri", { silenzioso: true });
     if (selectedLayer && selectedLayer !== entry.layer) { quartieriLayer.resetStyle(selectedLayer); applicaRetino(selectedLayer, selectedEntry.feature.properties); }
     selectedLayer = entry.layer; selectedEntry = entry;
+    chiudiTooltipAree();
     entry.layer.setStyle({ color: AMARANTO, weight: 2.4, opacity: 1, fillColor: colorMunicipio(entry.feature.properties.municipio_num_arabo), fillOpacity: opacitaSelezione(entry.feature.properties) });
     entry.layer._path && entry.layer._path.setAttribute("fill", colorMunicipio(entry.feature.properties.municipio_num_arabo));
     if (entry.layer.bringToFront) entry.layer.bringToFront();
@@ -3155,6 +3272,10 @@
       // inquadra chi chiama (la ricerca per via inquadra la via intera); niente ingresso,
       // la via deve restare leggibile per intero (nessun buio/velatura).
       rimuoviIngresso();
+    } else if (q15 && q15.attivo && !tourAttivo()) {
+      // Coi 15 minuti accesi (scheda nascosta) l'area scelta da elenco o ricerca sposta il
+      // punto: il calcolo riparte da li' e q15Piazza inquadra.
+      avvia15DaScheda();
     } else if (window.matchMedia(MQ_TELEFONO).matches) {
       // Su mobile il bottom sheet copre la parte bassa: padding asimmetrico cosi'
       // l'area selezionata resta visibile SOPRA il sheet (misurato, al piu' 60% dell'altezza).
@@ -3395,7 +3516,10 @@
   }
   function aggiornaEtichette() {
     labelsLayer.clearLayers();
-    var z = map.getZoom(), bounds = map.getBounds(), cands = [];
+    // Nomi anche mezzo schermo oltre i bordi: nel pan entrano gia' posati, invece di
+    // comparire di colpo al rilascio. Prima si collocano quelli in vista (stesso ordine di
+    // prima, quindi stessi nomi visibili), poi i fuori vista negli spazi rimasti.
+    var z = map.getZoom(), vista = map.getBounds(), bounds = vista.pad(0.5), cands = [];
     entries.forEach(function (e) {
       var p = e.feature.properties;
       if (!activeTipi[p.tipo]) return;
@@ -3407,9 +3531,9 @@
       // Le zone funzionali (parchi, comprensori) affollano: il nome solo da vicino.
       if (!priority && isZF(p) && z < LABEL_ZF_ZOOM) return;
       if (!priority && !bounds.contains(e.labelLatLng)) return;
-      cands.push({ e: e, selected: selected, priority: priority, area: p.superficie_kmq || 0 });
+      cands.push({ e: e, selected: selected, priority: priority, inVista: vista.contains(e.labelLatLng), area: p.superficie_kmq || 0 });
     });
-    cands.sort(function (a, b) { return (b.selected - a.selected) || (b.priority - a.priority) || (b.area - a.area); });
+    cands.sort(function (a, b) { return (b.selected - a.selected) || (b.priority - a.priority) || (b.inVista - a.inVista) || (b.area - a.area); });
     // Collisioni sui rettangoli stimati delle pillole (non sulla distanza dei centri):
     // i nomi lunghi occupano di piu' e vanno distanziati di piu'.
     var placed = [];
@@ -4247,7 +4371,10 @@
             ipotesi: "Circa 15 km/h, già in sella: piano nelle aree pedonali, più lenti sui sampietrini; contromano e sui marciapiedi bici a mano. Le salite non sono contate: tempi indicativi.",
             fonti: "Percorsi in bici sulla rete di OpenStreetMap: circa 15 km/h su strade e piste, meno sui sampietrini e sugli sterrati, 10 km/h nelle aree pedonali; contromano e sui marciapiedi a piedi, bici a mano. Le salite non sono contate: tempi indicativi." }
   };
-  var q15 = { attivo: false, basi: null, modo: "piedi", reti: {}, servizi: [], gen: 0, marker: null, zoomFatto: false };
+  var q15 = { attivo: false, basi: null, modo: "piedi", reti: {}, servizi: [], gen: 0, marker: null, zoomFatto: false, linee: null, bounds: null };
+  // I 15 minuti nella lente della 3D: punto, strade e servizi arrivano anche alla 3D aperta
+  // (aggancio.js la riassegna; cosa: "punto", "linee", "servizi", "tutto" o null = spenti).
+  var quindiciA3D = function () {};
   function q15M() { return Q15_MODI[q15.modo] || Q15_MODI.piedi; }
   function q15Rete(modo) {
     var m = modo || q15.modo;
@@ -4444,13 +4571,31 @@
     return out;
   }
 
+  // Margine alto dell'inquadratura: sotto la barra della mappa e il selettore delle lenti
+  // visibili (su telefono finiscono a ~110 px dalla cima), piu' l'alone (13 px) e un respiro.
+  function q15CimaLibera(minimo) {
+    var cima = minimo, su = map.getContainer().getBoundingClientRect().top;
+    ["barra-mappa", "lenti"].forEach(function (id) {
+      var el = document.getElementById(id), cs = el && getComputedStyle(el);
+      if (!el || cs.display === "none" || cs.visibility === "hidden") return;
+      var r = el.getBoundingClientRect();
+      if (r.width && r.height) cima = Math.max(cima, Math.round(r.bottom - su + 16));
+    });
+    return cima;
+  }
+
   // Le posizioni lungo un arco sono in unita' di len (da a); il costo per tornare indietro
   // di x e' x * ba / len.
   function q15Indietro(ed, x) { return (ed.ba === ed.len || !ed.len) ? x : x * ed.ba / ed.len; }
   function q15Calcola(ll, inquadra) {
     var gen = ++q15.gen, M = q15M(), V = M.vel;
     delete q15Body.dataset.metri;
-    q15MostraPannello(q15HtmlModo() + '<p class="q15-msg">Calcolo le strade che raggiungi ' + M.come + "…</p>");
+    // Desktop: il pannello (ancorato in basso, altezza auto) tiene l'altezza che aveva finche'
+    // non arrivano i risultati, con la stessa testata: i tasti A piedi | In bici restano dove
+    // sono e un doppio clic non cade sulla mappa (spostando il punto).
+    var h0 = q15Panel.classList.contains("visible") ? q15Panel.offsetHeight : 0;
+    q15Panel.style.minHeight = h0 && !suMobile() ? h0 + "px" : "";
+    q15MostraPannello(q15Testa(ll) + '<p class="q15-msg">Calcolo le strade che raggiungi ' + M.come + "…</p>");
     q15CaricaBasi().then(function (R) {
       return Promise.all(q15RiquadriAttorno(R, ll.lat, ll.lng, M.max * V + 500).map(function (k) { return q15Riquadro(R, M, k); }));
     }).then(function (liste) {
@@ -4459,6 +4604,8 @@
       var partenze = archi.length ? q15AgganciaTutti(archi, ll.lat, ll.lng, Q15_EXTRA, Q15_AGGANCIO) : [];
       q15ReteLayer.clearLayers();
       if (!partenze.length) {
+        q15.linee = []; q15.bounds = null;
+        quindiciA3D("linee", inquadra);
         q15Risultati(ll, null);
         q15ScriviMetri([]);
         return;
@@ -4506,6 +4653,8 @@
       // Alone largo (la "macchia" dei 15 minuti) e strade sottili sopra.
       L.polyline(linee, { renderer: q15Renderer, color: AMARANTO, weight: 26, opacity: 0.2, lineCap: "round", lineJoin: "round", interactive: false }).addTo(q15ReteLayer);
       var nucleo = L.polyline(linee, { renderer: q15Renderer, color: AMARANTO, weight: 1.6, opacity: 0.7, lineCap: "round", lineJoin: "round", interactive: false }).addTo(q15ReteLayer);
+      q15.linee = linee;
+      try { q15.bounds = nucleo.getBounds().extend(ll); } catch (x) { q15.bounds = null; }
 
       // Il cammino non e' mai piu' corto della linea d'aria: si aggancia alla rete solo
       // cio' che puo' stare entro 15 minuti; per le categorie senza niente entro 15 si
@@ -4584,18 +4733,33 @@
       });
       q15Risultati(ll, trovati);
       q15ScriviMetri(trovati);
-      if (inquadra) {
-        try {
-          var o = suMobile() ? { paddingTopLeft: [16, 70], paddingBottomRight: [16, Math.min(q15Panel.offsetHeight, window.innerHeight * 0.5) + 16] }
-                             : { paddingTopLeft: [40, 40], paddingBottomRight: [q15Panel.offsetWidth + 40, 40] };
-          o.maxZoom = 16;
-          map.fitBounds(nucleo.getBounds().extend(ll), o);
-        } catch (x) {}
-      }
+      // la 3D aperta nella lente 15 minuti disegna le stesse strade (e vola sul calcolo)
+      quindiciA3D("linee", inquadra);
+      if (inquadra) q15Inquadra();
     }).catch(function () {
       if (gen !== q15.gen) return;
-      q15MostraPannello(q15HtmlModo() + '<p class="q15-msg">I dati per il calcolo ' + M.come + " non si sono caricati. Riprova più tardi.</p>");
+      // del calcolo di prima non resta niente: macchia, icone e pannello Servizi
+      q15ReteLayer.clearLayers();
+      q15.linee = []; q15.bounds = null;
+      quindiciA3D("linee");
+      q15Panel.style.minHeight = "";
+      q15MostraPannello(q15Testa(ll) + '<p class="q15-msg">I dati per il calcolo ' + M.come + " non si sono caricati. Riprova più tardi.</p>");
+      mostraServiziQuindici([], {});
     });
+  }
+
+  // Il calcolo nella mappa (strade e punto, q15.bounds) sotto barra e lenti, fuori dal pannello;
+  // anima=false al ritorno dalla 3D (la mappa riappare gia' li').
+  function q15Inquadra(anima) {
+    if (!q15.bounds) return;
+    try {
+      var tel = suMobile(), cima = q15CimaLibera(tel ? 70 : 40);
+      var o = tel ? { paddingTopLeft: [16, cima], paddingBottomRight: [16, Math.min(q15Panel.offsetHeight, window.innerHeight * 0.5) + 16] }
+                  : { paddingTopLeft: [40, cima], paddingBottomRight: [q15Panel.offsetWidth + 40, 40] };
+      o.maxZoom = 16;
+      if (anima === false) o.animate = false;
+      map.fitBounds(q15.bounds, o);
+    } catch (x) {}
   }
 
   // I metri minimi per categoria del file della copertura, in #q15-body[data-metri] dopo
@@ -4644,11 +4808,20 @@
         '<span><span class="lt-bici lt-corsia" aria-hidden="true"></span>corsia sulla strada</span><span>da OpenStreetMap</span></div>';
     return h;
   }
+  // La testata del pannello col punto scelto: uguale durante il calcolo e coi risultati.
+  function q15Dove(ll) {
+    var area = areaDelPunto(ll);
+    return area ? (isZF(area.feature.properties) ? "Zona funzionale " : "") + area.feature.properties.denominazione : "";
+  }
+  function q15Testa(ll) {
+    var dove = q15Dove(ll);
+    return '<span class="eyebrow">' + q15M().titolo + '</span><h2>Cosa raggiungi da qui</h2>' +
+      (dove ? '<p class="q15-dove">' + escapeHtml(dove) + "</p>" : "") + q15HtmlModo();
+  }
   function q15Risultati(ll, trovati) {
-    var M = q15M();
-    var area = areaDelPunto(ll), dove = area ? (isZF(area.feature.properties) ? "Zona funzionale " : "") + area.feature.properties.denominazione : "";
-    var h = '<span class="eyebrow">' + M.titolo + '</span><h2>Cosa raggiungi da qui</h2>' +
-      (dove ? '<p class="q15-dove">' + escapeHtml(dove) + "</p>" : "") + q15HtmlModo() +
+    var M = q15M(), dove = q15Dove(ll);
+    q15Panel.style.minHeight = "";   // l'altezza tenuta durante il calcolo (q15Calcola)
+    var h = q15Testa(ll) +
       // telefono: i servizi sono tutti accesi; il foglio Servizi serve a spegnerne qualcuno
       (trovati ? '<button type="button" class="q15-servizi" aria-controls="servizi-panel">Filtra i servizi</button>' : "");
     if (!trovati) {
@@ -4752,6 +4925,7 @@
       avviso("Scegli un punto dentro Roma.");
       // Il pin trascinato fuori Roma torna dov'era: pannello e punto restano coerenti.
       if (q15.marker && q15.ultimoPunto) q15.marker.setLatLng(q15.ultimoPunto);
+      quindiciA3D("punto");   // anche il segnaposto della 3D trascinato fuori torna indietro
       return;
     }
     q15.ultimoPunto = L.latLng(ll.lat, ll.lng);
@@ -4766,6 +4940,7 @@
     } else {
       q15.marker.setLatLng(ll);
     }
+    quindiciA3D("punto");
     if (history.replaceState) history.replaceState(null, "", "#15=" + ll.lat.toFixed(4) + "," + ll.lng.toFixed(4) + (q15.modo === "bici" ? ",bici" : ""));
     q15Panel.classList.add("con-punto");   // telefono: altezza fissa, niente salti (CSS)
     q15Calcola(ll, inquadra !== false);
@@ -4824,10 +4999,13 @@
     document.body.classList.remove("q15-on");
     q15Btn.setAttribute("aria-pressed", "false");
     q15Panel.classList.remove("visible", "con-punto");
+    q15Panel.style.minHeight = "";
     q15Basso(false);
     q15ReteLayer.clearLayers();
+    q15.linee = null; q15.bounds = null;
     mostraServiziQuindici(null);
     if (q15.marker) { map.removeLayer(q15.marker); q15.marker = null; }
+    quindiciA3D(null);
     q15.basi = null;
     if (!presentazioneOn) {
       if (selectedLayer) statoFinaleSenzaVolo(selectedLayer);
@@ -4874,15 +5052,21 @@
   function avvia15DaScheda() {
     var e = selectedEntry;
     if (!e || !VERSIONI.rete) return;
+    var centro = centro15Di(e);
+    if (!centro) { if (!q15.attivo) q15Attiva(false); return; }
+    if (!q15.attivo) q15Attiva(true);
+    q15Piazza(centro, true);
+  }
+  // Da dove partono i 15 minuti di un'area: il centro della via aperta, se c'e', poi il punto
+  // dell'etichetta, poi il centro del riquadro; null se nessuno cade dentro Roma (lo usa la 3D).
+  function centro15Di(e) {
     var centro = null;
     if (viaAttiva && viaAttiva.traccia) { try { centro = viaAttiva.traccia.getCenter(); } catch (x) {} }
     if (!centro || !areaDelPunto(centro)) {
       centro = e.labelLatLng && dentroGeometria(e.feature.geometry, e.labelLatLng.lng, e.labelLatLng.lat) ? e.labelLatLng : null;
       if (!centro) { try { centro = e.layer.getBounds().getCenter(); } catch (x) {} }
     }
-    if (!centro || !areaDelPunto(centro)) { q15Attiva(false); return; }
-    q15Attiva(true);
-    q15Piazza(L.latLng(centro.lat, centro.lng), true);
+    return centro && areaDelPunto(centro) ? L.latLng(centro.lat, centro.lng) : null;
   }
   // Scheda del servizio: i 15 minuti partono dal servizio stesso (q15Piazza accende la modalita').
   function avvia15DaPunto(ll) {
@@ -4897,7 +5081,8 @@
     chiudiLivelli();
     if (!q15.attivo) q15Attiva(false);
   });
-  document.getElementById("q15-close").addEventListener("click", q15Disattiva);
+  // per nome, non per valore: la 3D (aggancio.js) riassegna q15Disattiva
+  document.getElementById("q15-close").addEventListener("click", function () { q15Disattiva(); });
 
   // Telefono: il pannello dei 15 minuti e' un foglio a due gradini, come la scheda. Abbassato
   // lascia la mappa e la testa; toccato (maniglia o testa) torna su; trascinato giu' da basso
@@ -4923,12 +5108,16 @@
     alto: function () { return !q15Panel.classList.contains("q15-basso"); },
     alza: function () { q15Basso(false); },
     abbassa: function () { q15Basso(true); },
-    chiudi: q15Disattiva,
+    chiudi: function () { q15Disattiva(); },
     scorre: function () { return q15Body; }
   });
   // Il punto scelto (tocco o trascinamento) si inquadra con l'area raggiungibile a piedi
   // (prima la mappa restava dov'era).
   map.on("click", function (ev) {
+    // Il clic lascia il fuoco sul poligono (tabindex -1) o sul body (pannello riscritto): la
+    // tastiera di Leaflet ascolta solo col fuoco su #map, e le frecce non muoverebbero la mappa.
+    var att = document.activeElement;
+    if (!att || att === document.body || (att.matches && att.matches("path.leaflet-interactive"))) map.getContainer().focus({ preventScroll: true });
     if (q15.attivo) q15Piazza(ev.latlng, true);
     // I poligoni gestiscono il loro tocco prima che risalga alla mappa.
     // Nella lente Ciclabili il tocco sullo sfondo apre o chiude la scheda di una pista:
@@ -5029,8 +5218,8 @@
   //   ciclabili: la lente delle piste, agganciata con registraLente (vuota finche' non c'e').
   // Indirizzo: Quartieri senza hash, #copertura, #ciclabili (apriDaHash). All'apertura
   // Quartieri. Il calcolo dei 15 minuti, da dovunque parta, porta la lente su 15 minuti
-  // (lenteSegna in q15Attiva, senza chiudere l'area da cui parte). La 3D e' una vista di
-  // Quartieri: aprendola la lente torna Quartieri; da li' 15 minuti e Ciclabili tornano in 2D.
+  // (lenteSegna in q15Attiva, senza chiudere l'area da cui parte). La 3D ha le sue versioni
+  // delle lenti (aggancio.js, guida3D.lente): Quartieri, 15 minuti e Ciclabili restano in 3D.
   // Con la guida o la presentazione i tasti sono inerti.
   // Contratto per le lenti che arrivano dopo:
   //   vaiLente(nome, { daHash, silenzioso }): cambio voluto. Se la lente cambia chiude scheda
@@ -5074,8 +5263,10 @@
     if (!LENTI_HASH.hasOwnProperty(nome)) return;
     var persona = !opz.daHash && !opz.silenzioso;
     if (persona && (tourAttivo() || presentazioneOn)) return;
-    // La 3D e' Quartieri: 15 minuti e Ciclabili si aprono in 2D, a 3D chiusa.
+    // La 3D ha le sue lenti (aggancio.js, guida3D.lente): Quartieri, 15 minuti e Ciclabili
+    // restano in 3D; una lente che la 3D non ha si apre in 2D, a 3D chiusa.
     if (document.body.classList.contains("vista-3d-on")) {
+      if (guida3D && guida3D.lente && guida3D.lente(nome, opz)) return;
       if (nome === "quartieri" || !guida3D) return;
       guida3D.torna2D(function () { vaiLente(nome, opz); });
       return;
@@ -5111,13 +5302,11 @@
     if (!b || b.disabled) return;
     vaiLente(b.getAttribute("data-lente"));
   });
-  // Tasti inerti con la guida o la presentazione; la 3D che si apre riporta la lente su
-  // Quartieri (i 15 minuti accesi li chiude e li ritrova la 3D stessa, al ritorno).
+  // Tasti inerti con la guida o la presentazione (ogni lente ha la sua versione in 3D, aggancio.js).
   (function () {
     function aggiorna() {
       var b = document.body, inerte = b.classList.contains("tour-on") || b.classList.contains("presentazione-on");
       [].forEach.call(lentiEl.querySelectorAll("button[data-lente]"), function (x) { if (x.disabled !== inerte) x.disabled = inerte; });
-      if (b.classList.contains("vista-3d-on") && lente !== "quartieri") lenteSegna("quartieri");
     }
     new MutationObserver(aggiorna).observe(document.body, { attributes: true, attributeFilter: ["class"] });
     aggiorna();
@@ -5167,6 +5356,11 @@
     sel: L.canvas({ pane: "bpSelPane", padding: 0.3 })
   };
   var bpEl = document.getElementById("lente-ciclabili");
+  // La lente nella 3D aperta (aggancio.js la riassegna): strati, linee accese, via cercata,
+  // inquadrature e hash passano di qui. cosa: "strati" | "sel" (pezzi di bpAccendi o null) |
+  // "via" (linee [lat, lon] o null) | "inquadra" (linee, opz) | "tieni" (linee) | "hash" (h).
+  // true: l'ha fatto la 3D, la Leaflet coperta non si muove (inquadra, tieni, hash).
+  var biciplanA3D = function () { return false; };
   // Timeline (blocco "Lente Ciclabili: la timeline"): qui perche' bpAggiornaStrati la usa.
   // passi: gli anni del cursore piu' "oggi"; strato: la rete dell'anno (pane bpAnno); giro: il play.
   var bpTl = { passi: [], istat: {}, strato: L.layerGroup(), giro: null };
@@ -5299,6 +5493,7 @@
   // layer entrano, quindi si tolgono tutti e si rimettono (previste, in corso, fatte, tocco).
   // Fuori da Oggi (timeline) c'e' solo lo strato dell'anno: le caselle restano come sono.
   function bpAggiornaStrati() {
+    biciplanA3D("strati");
     var s = bp.strati, su = lente === "ciclabili" && bp.pronto;
     ["previste", "corso", "fatte", "fatteTocco", "grab"].forEach(function (k) { if (map.hasLayer(s[k])) map.removeLayer(s[k]); });
     if (map.hasLayer(bpTl.strato)) map.removeLayer(bpTl.strato);
@@ -5406,12 +5601,16 @@
     }
     return bpSch.perNome[t.n] || [t];
   }
-  function bpScriviHash(h) { if (history.replaceState && location.hash !== h) history.replaceState(null, "", h); }
+  function bpScriviHash(h) {
+    if (biciplanA3D("hash", h)) return;
+    if (history.replaceState && location.hash !== h) history.replaceState(null, "", h);
+  }
 
   // Linee accese: alone bianco e linea piena nel colore (previste a puntini), il resto attenuato.
   function bpAccendi(pezzi) {
     var o = { renderer: bp.rend.sel, interactive: false, lineJoin: "round" };
     bpViaSpegni();
+    biciplanA3D("sel", pezzi);
     bpSch.sel.clearLayers();
     pezzi.forEach(function (p) { bpSch.sel.addLayer(L.polyline(p.ll, L.extend({ color: "#FFFFFF", weight: 11, opacity: 1, lineCap: "round" }, o))); });
     pezzi.forEach(function (p) {
@@ -5426,6 +5625,7 @@
   }
   function bpSpegni() {
     bpViaSpegni();
+    biciplanA3D("sel", null);
     bpSch.sel.clearLayers();
     if (map.hasLayer(bpSch.sel)) map.removeLayer(bpSch.sel);
     map.getPane("bpLineePane").style.opacity = "";
@@ -5451,6 +5651,7 @@
   }
   // opz.maxZoom: zoom massimo (16 se manca).
   function bpInquadra(linee, opz) {
+    if (biciplanA3D("inquadra", linee, opz)) return;
     var pts = [];
     linee.forEach(function (l) { pts.push.apply(pts, l); });
     if (!pts.length) return;
@@ -5656,6 +5857,7 @@
   // foglio (o il bordo) ne copre un pezzo, la mappa la inquadra senza avvicinarsi.
   function bpTieniSopra(linee) {
     if (!mqTelefonoOra() || !linee || !linee.length) return;
+    if (biciplanA3D("tieni", linee)) return;
     var m = bpMarginiTelefono(), size = map.getSize(), dentro = true;
     linee.forEach(function (l) {
       l.forEach(function (p) {
@@ -5836,6 +6038,7 @@
     bpSch.viaOn = false;
     bpSch.via.clearLayers();
     if (map.hasLayer(bpSch.via)) map.removeLayer(bpSch.via);
+    biciplanA3D("via", null);
     bpRisEl.removeAttribute("data-via-accese");
     bpRisEl.removeAttribute("data-via-tratte");
   }
@@ -5924,6 +6127,7 @@
       bpSch.via.addTo(map);
       bpSch.viaGen = gen;
       bpSch.viaOn = true;
+      biciplanA3D("via", ll);
       bpRisEl.setAttribute("data-via-accese", String(vicine.length));
       bpRisEl.setAttribute("data-via-tratte", vicine.map(function (t) { return t.i; }).join(","));
       bpInquadra(ll);
@@ -6321,7 +6525,7 @@
       cop.strato = L.polygon([], { renderer: copRenderer, pane: "coperturaPane", stroke: false, fillColor: AMARANTO, fillOpacity: 0.62, interactive: false });
       copDisegna();
       copAggiorna();
-    }).catch(function () { cop.dati = null; });
+    }).catch(function () { cop.dati = null; cop.ess = []; cop.tot = 0; cop.chiesta = false; });
   }
 
   function copDisegna() {
@@ -6699,7 +6903,24 @@
         // lo chiede la licenza) e il tasto posizione sopra la riga.
         if (q15su || scheda || bpSu) { attrSu = fondo; fondo += attribuzioneEl.offsetHeight; }
       }
+      // Anche sopra i fogli (Livelli, Servizi, scheda del servizio): la riga resta fra la barra
+      // in alto e il foglio, che lascia il posto (max-height con --attr-h).
+      var attrH = tel ? attribuzioneEl.offsetHeight : 0, mw = document.getElementById("map-wrap");
+      if (tel && foglio) {
+        [livelliEl, sp, ssv].forEach(function (f) {
+          if (f && (f.classList.contains("aperto") || f.classList.contains("foglio-su") || f.classList.contains("aperta"))) attrSu = Math.max(attrSu, f.offsetHeight);
+        });
+      }
       attribuzioneEl.style.bottom = attrSu ? Math.round(attrSu) + "px" : "";
+      mw.style.setProperty("--attr-h", Math.ceil(attrH || 18) + "px");
+      // Lenti: intere o nascoste. Se cio' che sale dal fondo (con la riga sopra) arriva alle
+      // pillole, si nascondono invece di spuntare tagliate sopra la scheda o il foglio.
+      var lentiEl = document.getElementById("lenti"), coperte = false;
+      if (tel && attrSu && lentiEl && lentiEl.offsetParent) {
+        var cimaFondo = mw.clientHeight - attrSu - attrH;
+        coperte = cimaFondo < lentiEl.offsetTop + lentiEl.offsetHeight + 4;
+      }
+      b.classList.toggle("lenti-coperte", coperte);
       b.classList.toggle("cornice-alta", tel && alta);
       document.getElementById("map-wrap").style.setProperty("--fondo-comandi", Math.round(fondo + 10) + "px");
     });
@@ -6714,7 +6935,7 @@
     osserva.observe(bpEl, { attributes: true, attributeFilter: ["class", "hidden", "data-gradino"] });
     if (window.ResizeObserver) {
       var ro = new ResizeObserver(aggiornaCornice);
-      ["info-panel", "q15-panel", "cartiglio", "lente-ciclabili"].forEach(function (id) { ro.observe(document.getElementById(id)); });
+      ["info-panel", "q15-panel", "cartiglio", "lente-ciclabili", "livelli-foglio", "servizi-panel", "scheda-servizio", "attribution"].forEach(function (id) { ro.observe(document.getElementById(id)); });
     }
   })();
   collocaCornice();
@@ -6851,7 +7072,10 @@
     try { window.MAPPA_TRACCIA("link-condiviso", { tipo: tipo }); } catch (e) {}
   })();
   apriDaHash(leggiHash(), true);
-  copCarica();
+  // copertura.json si scarica alla prima accensione della lente 15 minuti (tasto, #copertura,
+  // #15=, la lente in 3D), non all'avvio; un errore di rete lascia riprovare alla volta dopo.
+  if (!VERSIONI.copertura) document.getElementById("fonte-copertura").hidden = true;
+  registraLente("15", function () { if (!cop.chiesta) { cop.chiesta = true; copCarica(); } });
   map.whenReady(function () { setTimeout(applicaRetinoTutti, 60); });
 
   // ====================================================================
@@ -7764,9 +7988,11 @@
     }
     serviziConteQuindici = lista ? (conteEntro || {}) : null;
     serviziFocusCorrenti = lista || [];
-    serviziPanelEl.hidden = !lista;
-    if (lista) { disegnaServiziPanel(); posizionaServiziPanel(); }
+    // lista vuota (punto senza strade, dati non arrivati): niente pannello "Nessun servizio"
+    serviziPanelEl.hidden = !lista || !lista.length;
+    if (lista && lista.length) { disegnaServiziPanel(); posizionaServiziPanel(); }
     disegnaServizi(!!lista);
+    if (lista) quindiciA3D("servizi");
   }
 
   function aggiornaServiziFocus(ambito) {
@@ -8426,12 +8652,43 @@
   // Anche in basso il pannello si ferma prima di cio' che sta sotto di lui (inset e
   // freccia nord su desktop, "A piedi in 15 minuti" su telefono): con le sedici
   // categorie l'elenco scorre dentro il pannello invece di finirci sopra.
+  // Desktop basso (1280x720, 1024x768) con un'area aperta: se il corpo non ha nemmeno
+  // SERVIZI_CORPO_MIN, prima cede il posto l'inset (riquadro d'insieme), poi l'elenco dei
+  // municipi della legenda si accorcia e scorre dentro di se'. Si riparte ogni volta dallo
+  // stato pieno (tutto nello stesso task, nessun frame intermedio): chiusa l'area, o con la
+  // finestra alta, inset e legenda tornano come erano.
+  var LEGENDA_CORPO_MIN = 66; // circa tre righe di municipi
   function posizionaServiziPanel() {
+    var insetEl = document.getElementById("inset");
+    insetEl.classList.remove("inset-ceduto");
+    legendBody.style.maxHeight = "";
     if (suMobile()) {
       // Telefono: foglio dal basso, posizione e altezza le da' il CSS.
       serviziPanelEl.style.top = serviziPanelEl.style.right = serviziPanelBody.style.maxHeight = "";
       return 9999;
     }
+    var spazio = collocaServiziPanel();
+    if (serviziPanelEl.hidden || serviziPanelEl.classList.contains("senza-spazio")) return spazio;
+    var serve = serviziPanelEl.classList.contains("collapsed") ? 0 : SERVIZI_CORPO_MIN;
+    if (spazio >= serve) return spazio;
+    var conInset = !!insetEl.offsetParent;
+    if (conInset) { insetEl.classList.add("inset-ceduto"); spazio = collocaServiziPanel(); }
+    if (spazio < serve && !legendEl.classList.contains("collapsed") && legendEl.offsetParent &&
+        legendEl.getBoundingClientRect().bottom <= serviziPanelEl.getBoundingClientRect().top) {
+      var h = legendBody.getBoundingClientRect().height;
+      var nuova = Math.max(LEGENDA_CORPO_MIN, Math.floor(h - (serve - spazio)));
+      if (nuova < h) { legendBody.style.maxHeight = nuova + "px"; spazio = collocaServiziPanel(); }
+    }
+    // Col pannello ormai al suo posto, l'inset torna se ci sta (pannello piu' in alto).
+    if (conInset) {
+      insetEl.classList.remove("inset-ceduto");
+      var conLui = collocaServiziPanel();
+      if (conLui >= serve) spazio = conLui;
+      else { insetEl.classList.add("inset-ceduto"); spazio = collocaServiziPanel(); }
+    }
+    return spazio;
+  }
+  function collocaServiziPanel() {
     var mapWrapRect = document.getElementById("map-wrap").getBoundingClientRect();
     var legendRect = legendEl.getBoundingClientRect();
     var top = Math.round(legendRect.bottom - mapWrapRect.top + 10);
@@ -8448,9 +8705,13 @@
     serviziPanelEl.style.top = top + "px";
     var pannello = serviziPanelEl.getBoundingClientRect();
     var fondo = mapWrapRect.bottom - 12;
+    var insetCeduto = document.getElementById("inset").classList.contains("inset-ceduto");
     ["inset", "northarrow", "q15-toggle", "info-panel", "q15-panel"].forEach(function (id) {
       var el = document.getElementById(id);
       if (!el || !el.offsetParent) return;
+      // Con l'inset ceduto anche la freccia nord (che gli sta sopra) lascia il posto: se il
+      // pannello la copre si nasconde (nord-coperto, sotto).
+      if (id === "northarrow" && insetCeduto) return;
       var foglio = id === "info-panel" || id === "q15-panel";
       if (foglio && !el.classList.contains("visible")) return;
       var r = el.getBoundingClientRect();
@@ -8467,7 +8728,7 @@
     if (nord) {
       nord.classList.remove("nord-coperto");
       var pn = serviziPanelEl.getBoundingClientRect(), rn = nord.getBoundingClientRect();
-      if (pn.height && rn.width && rn.right > pn.left && rn.left < pn.right && rn.top < pn.bottom + 4 && rn.bottom > pn.top) nord.classList.add("nord-coperto");
+      if (insetCeduto || (pn.height && rn.width && rn.right > pn.left && rn.left < pn.right && rn.top < pn.bottom + 4 && rn.bottom > pn.top)) nord.classList.add("nord-coperto");
     }
     return spazio;
   }
@@ -8475,6 +8736,8 @@
   if (window.ResizeObserver) {
     new ResizeObserver(posizionaServiziPanel).observe(legendEl);
   }
+  // Pannello nascosto (area chiusa, dati in arrivo): inset e legenda tornano pieni.
+  new MutationObserver(posizionaServiziPanel).observe(serviziPanelEl, { attributes: true, attributeFilter: ["hidden"] });
   window.addEventListener("resize", posizionaServiziPanel);
   posizionaServiziPanel();
   // ======================================================================

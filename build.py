@@ -156,6 +156,13 @@ VISTA3D_OUT = DIST_DIR / "3d"
 MAPLIBRE_DIR = SCRIPT_DIR / "vendor" / "maplibre-gl"
 MARKER_VISTA3D_CSS = "/*<<VISTA_3D_CSS>>*/"
 MARKER_VISTA3D_JS = "/*<<VISTA_3D_JS>>*/"
+# Base della 3D: lo stile "Liberty" di OpenFreeMap (vendor/openfreemap/, licenze accanto),
+# adattato da stile_base_3d e scritto dentro vista-3d.js al posto di MARKER_BASE_3D; le tile
+# vettoriali arrivano da OpenFreeMap, i glifi Montserrat da dist/3d/glifi/.
+BASE3D_STILE = SCRIPT_DIR / "vendor" / "openfreemap" / "liberty.json"
+BASE3D_GLIFI = SCRIPT_DIR / "vendor" / "glifi"
+MARKER_BASE_3D = "/*<<BASE_3D>>*/null"
+OPENFREEMAP_HOST = "https://tiles.openfreemap.org"
 
 QUARTIERI_PATH = SCRIPT_DIR / "data" / "quartieri-2026.simplified.geojson"
 MUNICIPI_PATH = SCRIPT_DIR / "data" / "municipi-roma.geojson"
@@ -169,6 +176,8 @@ MARKER_LEAFLET_CSS = "/*<<LEAFLET_CSS>>*/"
 MARKER_LEAFLET_JS = "/*<<LEAFLET_JS>>*/"
 MARKER_QUARTIERI = "/*<<QUARTIERI>>*/"
 MARKER_MUNICIPI = "/*<<MUNICIPI>>*/"
+# Contorno di Roma (unione dei municipi, anelli chiusi in gradi): la maschera fuori Roma della 3D
+MARKER_ROMA_CONTORNO = "/*<<ROMA_CONTORNO>>*/"
 MARKER_URBE_LOGO = "<<URBE_LOGO>>"
 MARKER_ICONE_SERVIZI = "/*<<ICONE_SERVIZI>>*/"
 MARKER_VERSIONI = "/*<<VERSIONI>>*/"
@@ -607,15 +616,16 @@ def csp_report_only():
     # CSP in sola segnalazione: pagina con script e stili inline, font in data:, tile
     # OpenStreetMap (immagini e fetch), worker blob: di MapLibre, e l'host delle statistiche
     # (script e invio) solo se sono accese. Niente frame-ancestors: la mappa si puo'
-    # incorniciare in altre pagine. Se le tile cambiano fornitore, va cambiato anche l'host qui.
+    # incorniciare in altre pagine. Se le tile cambiano fornitore, va cambiato anche l'host qui:
+    # la 2D usa le tile raster di OpenStreetMap, la 3D le vettoriali e lo sprite di OpenFreeMap.
     stat = (" " + STATISTICHE_HOST.rstrip("/")) if statistiche_id() else ""
     return (
         "default-src 'self'; "
         "script-src 'self' 'unsafe-inline' blob:" + stat + "; "
         "style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data: blob: https://tile.openstreetmap.org; "
+        "img-src 'self' data: blob: https://tile.openstreetmap.org " + OPENFREEMAP_HOST + "; "
         "font-src 'self' data:; "
-        "connect-src 'self' https://tile.openstreetmap.org" + stat + "; "
+        "connect-src 'self' https://tile.openstreetmap.org " + OPENFREEMAP_HOST + stat + "; "
         "worker-src 'self' blob:; "
         "object-src 'none'; base-uri 'self'; form-action 'self'"
     )
@@ -627,6 +637,7 @@ def config_vercel(produzione=False):
     # anche qui come header (per i JSON che non hanno il meta), tranne in produzione.
     immutabile = [{"key": "Cache-Control", "value": "public, max-age=31536000, immutable"}]
     rivalida = [{"key": "Cache-Control", "value": "public, max-age=0, must-revalidate"}]
+    con_v = [{"type": "query", "key": "v"}]
     generale = [
         {"key": "X-Content-Type-Options", "value": "nosniff"},
         {"key": "Referrer-Policy", "value": "strict-origin-when-cross-origin"},
@@ -647,13 +658,16 @@ def config_vercel(produzione=False):
             {"source": "/15-minuti/index.html", "headers": rivalida},
             {"source": "/ciclabili", "headers": rivalida},
             {"source": "/ciclabili/index.html", "headers": rivalida},
-            {"source": "/strade/(.*)", "headers": immutabile},
-            {"source": "/rete/(.*)", "headers": immutabile},
-            {"source": "/rete-bici/(.*)", "headers": immutabile},
-            {"source": "/piste/(.*)", "headers": immutabile},
-            {"source": "/copertura/(.*)", "headers": immutabile},
-            {"source": "/servizi/(.*)", "headers": immutabile},
-            {"source": "/3d/(.*)", "headers": immutabile},
+            # Cache di un anno solo con ?v=<hash>: ogni richiesta di questi gruppi lo porta
+            # (conVersione, conV, glifi). Senza (un 404, un link a mano, le licenze in /3d/)
+            # niente immutable, cosi' un errore non resta in cache per un anno.
+            {"source": "/strade/(.*)", "has": con_v, "headers": immutabile},
+            {"source": "/rete/(.*)", "has": con_v, "headers": immutabile},
+            {"source": "/rete-bici/(.*)", "has": con_v, "headers": immutabile},
+            {"source": "/piste/(.*)", "has": con_v, "headers": immutabile},
+            {"source": "/copertura/(.*)", "has": con_v, "headers": immutabile},
+            {"source": "/servizi/(.*)", "has": con_v, "headers": immutabile},
+            {"source": "/3d/(.*)", "has": con_v, "headers": immutabile},
             # Antenne (beta): la pagina si rivalida sempre, i due file di dati hanno ?v=<hash>.
             {"source": "/antenne", "headers": [{"key": "Cache-Control", "value": "public, max-age=0, must-revalidate"}]},
             {"source": "/antenne/", "headers": [{"key": "Cache-Control", "value": "public, max-age=0, must-revalidate"}]},
@@ -1326,6 +1340,75 @@ def copia_antenne(produzione, municipi_geojson, icone_servizi, urbe_logo, hash_s
     return versioni
 
 
+# Layer di Liberty che la 3D non usa: rilievo Natural Earth (un'altra sorgente), nomi di
+# localita' e di quartiere di OpenStreetMap (i nomi delle aree sono i nostri, del Comune),
+# confini (quelli che contano sono del Comune), scudi stradali americani, la pianta piatta
+# degli edifici (in 3D solo il rilievo).
+BASE3D_VIA = re.compile(r"^(natural_earth|label_.*|boundary_.*|highway-shield.*|road_shield_us|building)$")
+BASE3D_FONT = {"Noto Sans Regular": "Montserrat Medium", "Noto Sans Italic": "Montserrat Medium",
+               "Noto Sans Bold": "Montserrat Bold"}
+
+
+def stile_base_3d(fondo="#EDE8E1"):
+    # Liberty adattato per la 3D: nomi in italiano (name:it, poi name) e in Montserrat, i nomi
+    # delle vie minori da zoom 14 (non 15), fontane e laghetti solo da vicino, niente fermate
+    # dei bus fra i POI (stazioni e metro restano), edifici in rilievo con l'altezza di
+    # OpenStreetMap ("edifici-3d", da zoom 13), fondo crema della 3D. glyphs lo scrive il
+    # modulo (dipende dall'indirizzo della pagina); sprite e tile restano su OpenFreeMap.
+    st = json.loads(leggi_input_obbligatorio(BASE3D_STILE))
+    st["sources"].pop("ne2_shaded", None)
+    om = st["sources"]["openmaptiles"]
+
+    def chiedi(cond, cosa):
+        if not cond:
+            raise SystemExit("Errore: stile della base 3D, " + cosa + ".")
+    chiedi(om.get("url") == OPENFREEMAP_HOST + "/planet", "sorgente openmaptiles")
+    om.pop("attribution", None)
+    nome = ["coalesce", ["get", "name:it"], ["get", "name"]]
+    layers = []
+    for l in st["layers"]:
+        if BASE3D_VIA.match(l["id"]):
+            continue
+        lay, pa = l.setdefault("layout", {}), l.setdefault("paint", {})
+        if "text-font" in lay:
+            lay["text-font"] = [BASE3D_FONT.get(f, "Montserrat Medium") for f in lay["text-font"]]
+        if "text-field" in lay:
+            lay["text-field"] = nome
+        if l["id"] == "highway-name-minor":
+            l["minzoom"] = 14
+        if l["id"] == "water_name_point_label":
+            l["minzoom"] = 16
+        if l["id"] == "poi_transit":
+            l["filter"] = ["all", l["filter"], ["!=", ["get", "class"], "bus"]]
+        if l["id"] == "background":
+            pa["background-color"] = fondo
+        if l["id"] == "building-3d":
+            l["id"], l["minzoom"] = "edifici-3d", 13
+            l.pop("maxzoom", None)
+            # opachi: con l'opacita' sotto 1 MapLibre disegna le estrusioni in due passate
+            # (profondita' e colore); #E7E0D8 pieno e' il tono di #E6DFD7 al 90% sul fondo #EDE8E1
+            pa.update({"fill-extrusion-color": "#E7E0D8", "fill-extrusion-opacity": 1,
+                       "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8],
+                       "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0]})
+        layers.append(l)
+    # La vista 3D mette i suoi strati (tessere alzate comprese) prima del primo nome o degli
+    # edifici: tutto quello che li segue si disegna sopra le estrusioni. In Liberty i ponti
+    # (bridge_*) vengono dopo la prima freccia dei sensi unici e finivano sui tetti come
+    # tratti gialli: suolo, strade e ponti tutti prima, nomi ed edifici dopo, ordine interno uguale.
+    sopra = lambda l: l["type"] == "symbol" or l["id"] == "edifici-3d"
+    layers = [l for l in layers if not sopra(l)] + [l for l in layers if sopra(l)]
+    ids = [l["id"] for l in layers]
+    chiedi("edifici-3d" in ids and "highway-name-minor" in ids and "poi_transit" in ids, "layer attesi")
+    chiedi(not [l for l in layers if l.get("source") not in (None, "openmaptiles")], "sorgenti")
+    fonts = set(f for l in layers for f in l["layout"].get("text-font", []))
+    chiedi(fonts <= set(p.name for p in BASE3D_GLIFI.iterdir() if p.is_dir()), "glifi mancanti per " + ", ".join(sorted(fonts)))
+    st["layers"] = layers
+    st.pop("glyphs", None)
+    st.pop("name", None)
+    st.pop("metadata", None)
+    return st
+
+
 def copia_vista_3d():
     # MapLibre GL 4.7.1 (BSD-3, licenza accanto) e il modulo della vista 3D. Il gate passa
     # su ogni file. Nel MapLibre minificato quattro accessi "p.d" (polylabel) possono
@@ -1342,10 +1425,26 @@ def copia_vista_3d():
     (VISTA3D_OUT / "maplibre-gl.js").write_text(js, encoding="utf-8")
     for src, nome in ((MAPLIBRE_DIR / "maplibre-gl.css", "maplibre-gl.css"),
                       (MAPLIBRE_DIR / "LICENSE.txt", "LICENSE-maplibre-gl.txt"),
-                      (VISTA3D_SRC / "vista-3d.js", "vista-3d.js"),
+                      (BASE3D_STILE.parent / "LICENSE.md", "LICENSE-base-3d.md"),
                       (VISTA3D_SRC / "vista-3d.css", "vista-3d.css")):
         (VISTA3D_OUT / nome).write_text(leggi_input_obbligatorio(src), encoding="utf-8")
-    file_3d = sorted(VISTA3D_OUT.iterdir())
+    # i glifi (binari, fuori dal gate: solo forme di lettere) e il loro hash nell'indirizzo
+    glifi = sorted(p for p in BASE3D_GLIFI.rglob("*.pbf"))
+    if not glifi:
+        raise SystemExit("Errore: mancano i glifi della base 3D in " + str(BASE3D_GLIFI) + ".")
+    for p in glifi:
+        dest = VISTA3D_OUT / "glifi" / p.relative_to(BASE3D_GLIFI)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(p, dest)
+    v_glifi = hash_corto(glifi)
+    # lo stile della base dentro il modulo: niente richiesta in piu' all'apertura della 3D
+    modulo = leggi_input_obbligatorio(VISTA3D_SRC / "vista-3d.js")
+    if modulo.count(MARKER_BASE_3D) != 1:
+        raise SystemExit("Errore: in vista-3d.js serve esattamente un " + MARKER_BASE_3D + ".")
+    base = {"stile": stile_base_3d(), "glifi": "3d/glifi/{fontstack}/{range}.pbf?v=" + v_glifi}
+    modulo = modulo.replace(MARKER_BASE_3D, json.dumps(base, ensure_ascii=False, separators=(",", ":")))
+    (VISTA3D_OUT / "vista-3d.js").write_text(modulo, encoding="utf-8")
+    file_3d = sorted(f for f in VISTA3D_OUT.iterdir() if f.is_file())
     for f in file_3d:
         uscita = io.StringIO()
         with contextlib.redirect_stdout(uscita):
@@ -1353,8 +1452,11 @@ def copia_vista_3d():
         if esito != 0:
             print(uscita.getvalue())
             raise SystemExit("Errore: il gate ha trovato footprint in " + str(f) + ". Build FALLITA.")
-    print("Vista 3D: " + str(len(file_3d)) + " file in dist/3d/, gate OK.")
-    return hash_corto(file_3d)
+    print("Vista 3D: " + str(len(file_3d)) + " file e " + str(len(glifi)) + " glifi in dist/3d/, gate OK.")
+    # Due versioni: MapLibre (800 KB, cambia di rado) e il modulo. Un ritocco al modulo non
+    # fa riscaricare MapLibre a chi l'ha gia' in cache (aggancio.js, carica).
+    return {"3d": hash_corto([VISTA3D_OUT / "vista-3d.js", VISTA3D_OUT / "vista-3d.css"]),
+            "maplibre": hash_corto([VISTA3D_OUT / "maplibre-gl.js", VISTA3D_OUT / "maplibre-gl.css"])}
 
 
 def _riga_classifica(r, sezione):
@@ -1638,7 +1740,7 @@ def main(argv=None):
         "ciclabili": copia_ciclabili(),
         "biciplan": copia_biciplan(),
         "copertura": None,
-        "3d": copia_vista_3d(),
+        **copia_vista_3d(),   # "3d" (modulo) e "maplibre"
     }
     # La copertura si copia sempre (la pagina dei 15 minuti la legge); nella mappa il suo hash
     # entra solo con COPERTURA_NEL_RILASCIO, altrimenti la 2D non carica lo strato.
@@ -1650,7 +1752,7 @@ def main(argv=None):
     copia_licenze_e_og()
 
     for marker in (MARKER_FONTS_CSS, MARKER_LEAFLET_CSS, MARKER_LEAFLET_JS, MARKER_QUARTIERI,
-                   MARKER_MUNICIPI, MARKER_MUNICIPI_CIFRE, MARKER_URBE_LOGO, MARKER_ICONE_SERVIZI, MARKER_VERSIONI,
+                   MARKER_MUNICIPI, MARKER_ROMA_CONTORNO, MARKER_MUNICIPI_CIFRE, MARKER_URBE_LOGO, MARKER_ICONE_SERVIZI, MARKER_VERSIONI,
                    MARKER_VISTA3D_CSS, MARKER_VISTA3D_JS, MARKER_INTRO_SVG, MARKER_STATISTICHE_TAG, MARKER_TRACCIA_JS,
                    MARKER_STATISTICHE_LINK, MARKER_STATISTICHE_LINK_FINE, MARKER_STATISTICHE_URL):
         occorrenze = template.count(marker)
@@ -1670,6 +1772,8 @@ def main(argv=None):
     output = output.replace(MARKER_LEAFLET_JS, escava_chiusura_script(leaflet_js))
     output = output.replace(MARKER_QUARTIERI, dump_json_sicuro(compatta_feature_collection(quartieri_geojson)))
     output = output.replace(MARKER_MUNICIPI, dump_json_sicuro(municipi_geojson))
+    output = output.replace(MARKER_ROMA_CONTORNO, dump_json_sicuro(
+        [[list(p) for p in a] + [list(a[0])] for a in contorno_unione(municipi_geojson)]))
     output = output.replace(MARKER_MUNICIPI_CIFRE, dump_json_sicuro(municipi_cifre))
     output = output.replace(MARKER_URBE_LOGO, urbe_logo)
     output = output.replace(MARKER_INTRO_SVG, costruisci_intro_svg(municipi_geojson))

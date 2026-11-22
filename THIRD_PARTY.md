@@ -26,7 +26,8 @@ Le condizioni di ciascun materiale sono qui sotto.
 | Pronto soccorso | `data/servizi-15-minuti.json`, `data/servizi/servizi.json` | Regione Lazio, con posizioni da OpenStreetMap (ODbL) | Dati pubblicati dall'ente. Nessuna licenza dichiarata per la parte regionale: si indica la fonte |
 | Abitanti per esagono nella copertura dei 15 minuti | `data/copertura/copertura.json` | GHS-POP R2023A, epoca 2025, Commissione europea, Joint Research Centre (GHSL) | Creative Commons Attribution 4.0 (CC BY 4.0), con indicazione della fonte. I tempi a piedi dello stesso file sono calcolati sulla rete pedonale OpenStreetMap: per quella parte vale l'ODbL come sopra |
 | Pratiche per antenne di telefonia mobile dei Municipi II e V (elenchi di installazioni, modifiche, adeguamenti e dismissioni di stazioni radio base) e numeri civici per la ricerca degli indirizzi | `data/antenne/antenne.json`, `data/antenne/civici.json`, `fonti-antenne/` | Pratiche pubblicate dai Municipi II e V di Roma Capitale sul sito di Roma Capitale; numeri civici: Roma Capitale, geoportale GeoRoma | Dati pubblicati dagli enti. Nessuna licenza dichiarata: si indica la fonte. I numeri civici seguono le condizioni di GeoRoma indicate sopra. Pagina in beta, non un censimento degli impianti attivi |
-| Mappa di base | caricata dal browser | OpenStreetMap, `tile.openstreetmap.org` | © OpenStreetMap contributors (ODbL), con la policy d'uso delle tile di OpenStreetMap Foundation |
+| Mappa di base della 2D | caricata dal browser | OpenStreetMap, `tile.openstreetmap.org` | © OpenStreetMap contributors (ODbL), con la policy d'uso delle tile di OpenStreetMap Foundation |
+| Mappa di base della 3D: tessere vettoriali e icone | caricate dal browser | OpenFreeMap, `tiles.openfreemap.org` (schema OpenMapTiles, dati OpenStreetMap) | Dati © OpenStreetMap contributors (ODbL); © OpenMapTiles; servizio gratuito senza chiave di OpenFreeMap. Icone Maki dello sprite di OpenFreeMap: CC0 1.0 |
 
 ## Librerie e font
 
@@ -34,6 +35,8 @@ Le condizioni di ciascun materiale sono qui sotto.
 |---|---|---|
 | Leaflet | `vendor/leaflet.js`, `vendor/leaflet.css`, licenza in `vendor/leaflet/LICENSE` | BSD 2-Clause |
 | MapLibre GL JS 4.7.1 | `vendor/maplibre-gl/`, licenza in `vendor/maplibre-gl/LICENSE.txt` | BSD 3-Clause |
+| Stile "Liberty" di OpenFreeMap (fork di OSM Liberty e OSM Bright), adattato dal build per la 3D | `vendor/openfreemap/liberty.json`, note in `vendor/openfreemap/LICENSE.md` | Codice BSD 3-Clause, disegno CC BY 4.0; stili OpenFreeMap MIT |
+| Glifi Montserrat Medium e Bold per le etichette della 3D | `vendor/glifi/`, come sono fatti in `vendor/glifi/LEGGIMI.md` | SIL Open Font License 1.1 (dal font in `vendor/fonts/`) |
 | Montserrat | `vendor/fonts/montserrat-latin.woff2`, licenza in `vendor/fonts/OFL.txt` | SIL Open Font License 1.1 |
 | Umami (script delle statistiche) | non nel repository: caricato dal browser da `statistiche.romaquartieri.it`, server di Urbe Hub, solo se il build ha l'ID del sito (vedi README, "Statistiche") | MIT |
 

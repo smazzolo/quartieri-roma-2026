@@ -52,6 +52,46 @@ def test_template_ha_il_meta_noindex():
     assert build.META_NOINDEX in (BASE / "mappa-quartieri.template.html").read_text(encoding="utf-8")
 
 
+def test_poligoni_a_fuoco_senza_anello():
+    # I poligoni hanno tabindex -1 ma il clic li mette a fuoco: senza questa regola l'anello del
+    # fuoco disegna il loro riquadro sulla mappa (il "rettangolo" sopra i 15 minuti).
+    modello = (BASE / "mappa-quartieri.template.html").read_text(encoding="utf-8")
+    assert 'el.setAttribute("tabindex", "-1")' in modello
+    assert '.leaflet-container path.leaflet-interactive[tabindex="-1"]:focus { outline: none; }' in modello
+
+
+def _funzione(modello, nome):
+    i = modello.index("function " + nome + "(")
+    return modello[i:modello.index("\n  }\n", i)]
+
+
+def test_quindici_minuti_audit_2026_11_22():
+    modello = (BASE / "mappa-quartieri.template.html").read_text(encoding="utf-8")
+    calcola = _funzione(modello, "q15Calcola")
+    # 1. durante il calcolo la testata e' quella dei risultati e il pannello tiene l'altezza
+    #    (un doppio clic su "In bici" non cade sulla mappa); l'altezza si libera dappertutto
+    assert "q15MostraPannello(q15Testa(ll) + '<p class=\"q15-msg\">Calcolo" in calcola
+    assert 'q15Panel.style.minHeight = h0 && !suMobile()' in calcola
+    assert 'q15Testa(ll) +' in _funzione(modello, "q15Risultati")
+    for f in ("q15Risultati", "q15Disattiva"):
+        assert 'q15Panel.style.minHeight = "";' in _funzione(modello, f)
+    # 2. l'inquadratura parte sotto barra e lenti (q15Inquadra, chiamata dal calcolo e dal
+    #    ritorno dalla 3D)
+    inquadra = _funzione(modello, "q15Inquadra")
+    assert "q15CimaLibera(tel ? 70 : 40)" in inquadra and "paddingTopLeft: [16, cima]" in inquadra
+    assert "if (inquadra) q15Inquadra();" in calcola
+    # 3. un riquadro che non arriva non lascia il calcolo di prima
+    cattura = calcola[calcola.index(".catch("):]
+    assert "q15ReteLayer.clearLayers();" in cattura and "mostraServiziQuindici([], {});" in cattura
+    assert 'q15Panel.style.minHeight = "";' in cattura
+    # 4. un'area scelta da elenco o ricerca coi 15 minuti accesi sposta il punto
+    assert "} else if (q15 && q15.attivo && !tourAttivo()) {\n" in _funzione(modello, "selezionaEntry")
+    # 5. niente pannello Servizi vuoto
+    assert "serviziPanelEl.hidden = !lista || !lista.length;" in _funzione(modello, "mostraServiziQuindici")
+    # 6. dopo un clic sulla mappa le frecce la muovono
+    assert 'map.getContainer().focus({ preventScroll: true })' in modello
+
+
 def test_produzione_fallisce_senza_rete(tmp_path, monkeypatch):
     monkeypatch.setattr(build, "RETE_SRC", tmp_path / "manca")
     monkeypatch.setattr(build, "RETE_OUT", tmp_path / "out" / "rete")
@@ -420,6 +460,68 @@ def test_link_statistiche_non_https(statistiche):
         build.applica_statistiche(_template())
 
 
+def test_lente_15_minuti_in_3d():
+    # La lente 15 minuti resta in 3D: modalita' piatta generica (Vista3D.lente) e disegno dei
+    # 15 minuti (Vista3D.quindici), col calcolo della 2D che passa alla 3D da quindiciA3D.
+    modello = (BASE / "mappa-quartieri.template.html").read_text(encoding="utf-8")
+    aggancio = (BASE / "vista-3d" / "aggancio.js").read_text(encoding="utf-8")
+    v3d = (BASE / "vista-3d" / "vista-3d.js").read_text(encoding="utf-8")
+    testa = v3d[:v3d.index("(function () {")]
+    for voce in ("Vista3D.lente(nome, opz)", "Vista3D.quindici(d)", "opt.lente", "Vista3D.quindiciStato()"):
+        assert voce in testa, voce
+    api = v3d[v3d.index("window.Vista3D = {"):]
+    assert "lente: function (nome, opz)" in api and "quindici: quindici," in api
+    # nella lente il tocco va alla 2D, nessuna area si sceglie, e Vista3D.seleziona cambia solo il ritorno
+    assert "if (S.lente) {" in _funzione(v3d, "suClick")
+    assert "if (S.lente) S.sel = valida(sel); else applica(valida(sel));" in api
+    # l'alone e' una tela sola (le linee di MapLibre sovrapposte si scurirebbero)
+    alone = _funzione(v3d, "aloneLente")
+    assert 'type: "canvas"' in alone and "LENTE.aloneOp" in alone and "x.stroke();" in alone
+    # la 2D: vaiLente a 3D aperta chiede prima alla 3D; la lente 15 non forza piu' Quartieri
+    assert "guida3D.lente && guida3D.lente(nome, opz)" in _funzione(modello, "vaiLente")
+    # nessuna lente forza piu' Quartieri all'apertura della 3D (Ciclabili ha la sua lente in 3D)
+    assert 'b.classList.contains("vista-3d-on") && lente' not in modello
+    for cosa in ('quindiciA3D("punto")', 'quindiciA3D("linee", inquadra)', 'quindiciA3D("servizi")', "quindiciA3D(null)"):
+        assert cosa in modello, cosa
+    # q15Disattiva per nome (aggancio.js la riassegna): x del pannello e foglio trascinato
+    assert 'addEventListener("click", q15Disattiva)' not in modello and "chiudi: q15Disattiva," not in modello
+    # aggancio: niente piu' ritorno in 2D per i 15 minuti, la lente e il suo hash
+    assert "q15Salvato" not in aggancio
+    assert "lente: lenteIn3D," in aggancio and '"#3d/15"' in aggancio
+    assert "window.Vista3D.lente(\"15\", { tocco: tocco15, margini: margini15 })" in aggancio
+
+
+def test_lente_ciclabili_in_3d():
+    # La lente Ciclabili resta in 3D: la stessa modalita' piatta, le piste della 2D a terra
+    # (Vista3D.biciplan) col tocco che porta la tratta; la 2D passa tutto da biciplanA3D.
+    modello = (BASE / "mappa-quartieri.template.html").read_text(encoding="utf-8")
+    aggancio = (BASE / "vista-3d" / "aggancio.js").read_text(encoding="utf-8")
+    v3d = (BASE / "vista-3d" / "vista-3d.js").read_text(encoding="utf-8")
+    testa = v3d[:v3d.index("(function () {")]
+    assert "Vista3D.biciplan(d)" in testa and "Vista3D.biciplanStato()" in testa
+    api = v3d[v3d.index("window.Vista3D = {"):]
+    assert "biciplan: biciplan," in api and "biciplanStato: function" in api
+    # gli strati sotto edifici e nomi (add), coi colori della 2D
+    assert "BP_STRATI.forEach(function (x) { add(x.l); });" in _funzione(v3d, "aggiungiLayer")
+    for colore in ('fatte: "#1E7A45"', 'corso: "#E07B00"', 'previste: "#4F6A8F"', 'grab: "#6A3FA0"'):
+        assert colore in v3d, colore
+    # il tocco nella lente porta la pista toccata; le piste di Quartieri (cicl-*) spente nella lente
+    assert "pista: lenteCicl() ? bpColpo(ev.point) : null" in _funzione(v3d, "suClick")
+    assert '["cicl-alone", "cicl-pista", "cicl-corsia"]' in _funzione(v3d, "bpStile")
+    # cambiando lente piatta il disegno della prima se ne va
+    entra = _funzione(v3d, "entraLente")
+    assert 'if (prima === "15") togliQuindici();' in entra and 'if (prima === "ciclabili") bpPulisci();' in entra
+    # la 2D: i punti in cui la lente parla con la 3D
+    for cosa in ('biciplanA3D("strati")', 'biciplanA3D("sel", pezzi)', 'biciplanA3D("sel", null)', 'biciplanA3D("via", ll)',
+                 'biciplanA3D("via", null)', 'biciplanA3D("inquadra", linee, opz)', 'biciplanA3D("tieni", linee)', 'biciplanA3D("hash", h)'):
+        assert cosa in modello, cosa
+    # aggancio: la lente, il suo hash e la timeline che torna in 2D
+    assert 'nome !== "ciclabili"' in aggancio and 'else if (nome === "ciclabili") entraCicl({});' in aggancio
+    assert 'window.Vista3D.lente("ciclabili", { tocco: toccoCicl, margini: marginiCicl })' in aggancio
+    assert '"#3d/" + hashCicl().slice(1)' in aggancio and "/^ciclabili(?:=(.+))?$/" in aggancio
+    assert 'if (bp.anno !== "oggi") { torna2D(); return false; }' in aggancio
+
+
 def test_testo_visibile_delle_statistiche_senza_lineette():
     t = _template()
     blocco = t[t.index("<!--<<STATISTICHE_LINK>>-->"):t.index("<!--<</STATISTICHE_LINK>>-->")]
@@ -441,7 +543,8 @@ def test_eventi_agganciati_nel_codice():
     assert "p.url = location.pathname;" in codice
     assert "navigator.globalPrivacyControl === true" in codice and 'stato = gpc ? "spento"' in codice
     # il 3D si conta a 3D aperta (in apri3d), non sul clic del tasto
-    assert 'else if (daTasto && aperta) traccia("vista", { modo: "3D" })' in codice
+    assert 'fallisci("La vista 3D non è disponibile su questo dispositivo.", true); return; }' in codice
+    assert '\n        if (daTasto && aperta) traccia("vista", { modo: "3D" })' in codice
     assert 'btn3d.addEventListener("click", function () { apri3d(null, true); });' in codice
 
 
@@ -1133,3 +1236,200 @@ def test_municipi_cifre_nel_riquadro_del_municipio_non_nella_scheda():
     assert "cifre: riempiCifreMunicipio," in (BASE / "vista-3d" / "aggancio.js").read_text(encoding="utf-8")
     v3d = (BASE / "vista-3d" / "vista-3d.js").read_text(encoding="utf-8")
     assert 'true, m);' in v3d and "S.opt.cifre(u.cifre, arabo, false)" in v3d
+
+
+# ---------- base vettoriale della 3D (OpenFreeMap, stile Liberty adattato) ----------
+
+def test_base_3d_adattata():
+    st = build.stile_base_3d()
+    ids = [l["id"] for l in st["layers"]]
+    assert "edifici-3d" in ids and "building" not in ids and "building-3d" not in ids
+    assert not [i for i in ids if i.startswith(("label_", "boundary_", "natural_earth", "highway-shield"))]
+    assert list(st["sources"]) == ["openmaptiles"] and "glyphs" not in st
+    for l in st["layers"]:
+        lay = l.get("layout", {})
+        if "text-font" in lay:
+            assert all(f.startswith("Montserrat ") for f in lay["text-font"])
+        if "text-field" in lay:
+            assert lay["text-field"] == ["coalesce", ["get", "name:it"], ["get", "name"]]
+    ed = st["layers"][ids.index("edifici-3d")]
+    assert ed["minzoom"] == 13 and "render_height" in json.dumps(ed["paint"]["fill-extrusion-height"])
+    transit = st["layers"][ids.index("poi_transit")]
+    assert ["!=", ["get", "class"], "bus"] in transit["filter"]
+    # dopo il primo nome solo nomi ed edifici: niente ponti o strade sopra le tessere alzate
+    tipi = [(l["type"], l["id"]) for l in st["layers"]]
+    primo = next(i for i, t in enumerate(tipi) if t[0] == "symbol" or t[1] == "edifici-3d")
+    assert all(t[0] == "symbol" or t[1] == "edifici-3d" for t in tipi[primo:])
+    assert any(i.startswith("bridge_") for i in ids[:primo])
+
+
+def test_base_3d_nel_modulo_e_glifi_in_dist():
+    # il build ha gia' girato (dist/ c'e'): lo stile sta dentro vista-3d.js, i glifi accanto
+    js = (build.VISTA3D_OUT / "vista-3d.js").read_text(encoding="utf-8")
+    assert build.MARKER_BASE_3D not in js and '"edifici-3d"' in js and "3d/glifi/{fontstack}/{range}.pbf?v=" in js
+    for font in ("Montserrat Medium", "Montserrat Bold"):
+        assert (build.VISTA3D_OUT / "glifi" / font / "0-255.pbf").is_file()
+    assert (build.VISTA3D_OUT / "LICENSE-base-3d.md").is_file()
+
+
+@pytest.mark.parametrize("produzione", [False, True])
+def test_csp_consente_openfreemap(produzione):
+    csp = intestazioni_generali(build.config_vercel(produzione))["Content-Security-Policy-Report-Only"]
+    for direttiva in ("img-src", "connect-src"):
+        voce = [d for d in csp.split(";") if d.strip().startswith(direttiva)][0]
+        assert build.OPENFREEMAP_HOST in voce and "tile.openstreetmap.org" in voce
+
+
+def test_2d_navigazione_morbida():
+    # Volo, colori, renderer, layout basso e telefono della 2D (audit di fluidita').
+    t = (BASE / "mappa-quartieri.template.html").read_text(encoding="utf-8")
+    # 1. volo di selezione: classe in-volo messa e tolta, aree attenuate e senza hover
+    assert 'elMappa.classList.add("in-volo")' in t and t.count('classList.remove("in-volo")') >= 3
+    assert "#map.in-volo .leaflet-overlay-pane, #map.in-volo .leaflet-mask-pane { opacity:" in t
+    assert "#map.in-volo .leaflet-overlay-pane path.leaflet-interactive" in t
+    # 2. maschera, municipi e ingresso con padding 0.5 (non il default 0.1)
+    assert 'renderer: L.svg({ pane: "maskPane", padding: 0.5 })' in t
+    for pane in ("ingressoVeloPane", "ingressoOmbraPane", "ingressoConfinePane"):
+        assert 'L.svg({ pane: "%s", padding: 0.5 })' % pane in t
+    assert 'renderer: renderer, className: "municipio-line"' in t
+    # 3. il colore delle aree sfuma, tranne nello stato istantaneo
+    assert "#map .leaflet-overlay-pane path.leaflet-interactive { transition: fill-opacity .25s ease; }" in t
+    assert "#map.ingresso-instant .leaflet-overlay-pane path.leaflet-interactive { transition: none !important; }" in t
+    # 4. da un'area all'altra il buio vecchio sfuma
+    assert "function congedaLayerIngresso()" in t and "azzeraIngresso(true);" in t
+    # 5. scheda desktop sotto "Vista d'insieme", inset che cede ai Servizi
+    assert "max-height: calc(100% - 116px)" in t and "#inset.inset-ceduto { display: none; }" in t
+    # 6. telefono: i fogli lasciano il posto alla riga dell'attribuzione, lenti intere o nascoste
+    assert t.count("calc(100% - 64px - var(--attr-h, 18px))") == 4
+    assert "body.lenti-coperte #lenti" in t
+    # 7. niente tooltip sull'area aperta
+    assert "if (layer === selectedLayer || hoverFermo) layer.closeTooltip();" in t
+    # 8. etichette anche oltre il bordo, prima quelle in vista
+    assert "bounds = vista.pad(0.5)" in t and "(b.inVista - a.inVista)" in t
+
+
+def test_3d_maschera_dal_contorno_di_roma():
+    # La maschera fuori Roma della 3D ha un buco per pezzo del contorno unito (ROMA_CONTORNO),
+    # non uno per municipio: buchi che si toccano facevano sbagliare la triangolazione.
+    t = (BASE / "mappa-quartieri.template.html").read_text(encoding="utf-8")
+    assert t.count(build.MARKER_ROMA_CONTORNO) == 1 and "var ROMA_CONTORNO = /*<<ROMA_CONTORNO>>*/;" in t
+    ag = (BASE / "vista-3d" / "aggancio.js").read_text(encoding="utf-8")
+    assert "contorno: ROMA_CONTORNO" in ag
+    v = (BASE / "vista-3d" / "vista-3d.js").read_text(encoding="utf-8")
+    assert "opt.contorno && opt.contorno.length ?" in v
+    # gli anelli come li scrive il build: chiusi, in gradi, il principale e l'isola del XV
+    anelli = [[list(p) for p in a] + [list(a[0])] for a in build.contorno_unione(_municipi())]
+    assert len(anelli) == 2 and all(a[0] == a[-1] for a in anelli)
+    assert all(12.0 < p[0] < 13.0 and 41.6 < p[1] < 42.2 for a in anelli for p in a)
+
+
+def test_3d_passaggi_senza_scatti():
+    # Audit visivo della 3D (2026-11-22): niente colori che cambiano, niente comparse a scatto.
+    v = (BASE / "vista-3d" / "vista-3d.js").read_text(encoding="utf-8")
+    css = (BASE / "vista-3d" / "vista-3d.css").read_text(encoding="utf-8")
+    ag = (BASE / "vista-3d" / "aggancio.js").read_text(encoding="utf-8")
+    # 1. il tetto in attesa della carta ha il tono della carta, non il colore pieno del municipio
+    assert 'gb.fillStyle = "#EDE8E1"; gb.fill(contorno, "evenodd");' in v and "gb.globalAlpha = CARTA_VELO" in v
+    assert "uniform float u_mix; uniform float u_op;" in v
+    # il tetto prima delle pareti (scrive la profondita': la cima amaranto non traspare)
+    assert v.index('add(strCarta("focus-carta"') < v.index('add({ id: "focus-wall"')
+    assert v.index('add(strCarta("focus-giu-carta"') < v.index('add({ id: "focus-giu-wall"')
+    # 2. rampa d'opacita' sopra i 2 m per tessera d'area, uscente, municipio e Roma
+    assert "var SFUMA_M = 120;" in v and v.count("sfuma(") >= 5
+    # 3. lenti e accenno dell'area: fattori feature-state, mai espressioni riscritte
+    assert 'fattoreAree("q", su ? 0 : 1, 300)' in v and 'fattoreAree("a", su ? 1 : 0, 300)' in v
+    assert 'id: "aree-linea-lente"' in v
+    corpo = v[v.index("function stileLente(su)"):v.index("function entraLente(")]
+    assert '"aree-linea", "line-color"' not in corpo and '"aree-fill", "fill-opacity"' not in corpo
+    # 4. 2D -> 3D dalla vista della 2D, base coperta finche' non c'e'; 3D -> 2D dalla vista della 3D
+    assert "vista2D: vista2D" in ag and "S.opt.vista2D" in v and "function scopriBase()" in v
+    assert "map.setView(vistaQ.centro, vistaQ.zoom, { animate: false })" in ag
+    # 5. nomi delle aree: dissolvenze sulla pillola (MapLibre scrive opacity in linea sul marcatore)
+    assert ".v3d-etichetta.v3d-esce > span, .v3d-etichetta.v3d-entra > span, .v3d-etichetta.v3d-coperta > span { opacity: 0;" in css
+    assert "function esceEtichetta(e)" in v and "togliEtichette(tieni)" in v
+
+
+def test_caricamento_audit_2026_11_22():
+    # Audit del caricamento (2026-11-22): meno byte all'avvio in 3D e cache solo con ?v=.
+    t = _template()
+    ag = (BASE / "vista-3d" / "aggancio.js").read_text(encoding="utf-8")
+    testa = t[:t.index("</head>")]
+    # 1. le tile OSM non entrano incondizionatamente: solo partendo in 2D, ed escono sotto la 3D
+    assert "L.tileLayer(window.MAPPA_TILE_URL, { maxZoom: 19 }).addTo(map)" not in t
+    assert "var baseOSM = L.tileLayer(window.MAPPA_TILE_URL, { maxZoom: 19, updateWhenZooming: false });" in t
+    assert "baseOSM.addTo(map)" in _funzione(t, "base2D")
+    assert "/^3d(?:\\/(.+))?$/" in t and "/^3d(?:\\/(.+))?$/" in ag   # stessa regola d'ingresso
+    segna = ag[ag.index("function segna(in3d)"):]
+    assert segna[:segna.index("}")].count("base2D(!in3d);") == 1
+    assert ag.count("base2D(true)") >= 4   # senza WebGL (apri3d, guida), ponteNo, avvio rimasto in 2D
+    # 2. copertura.json alla prima accensione della lente 15 minuti, non all'avvio
+    assert "\n  copCarica();\n" not in t
+    assert 'registraLente("15", function () { if (!cop.chiesta) { cop.chiesta = true; copCarica(); } });' in t
+    assert "cop.chiesta = false" in _funzione(t, "copCarica")
+    assert 'if (!VERSIONI.copertura) document.getElementById("fonte-copertura").hidden = true;' in t
+    # 3. MapLibre con la sua versione: un ritocco al modulo non lo fa riscaricare
+    assert 'conVersione(href, /maplibre/.test(href) ? "maplibre" : "3d")' in ag
+    assert 'conVersione(src, /maplibre/.test(src) ? "maplibre" : "3d")' in ag
+    # 4. preconnect alla base della 3D, niente preload di MapLibre o del modulo
+    assert '<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>' in testa
+    assert 'rel="preload"' not in testa and 'rel="modulepreload"' not in testa
+
+
+def test_versioni_3d_e_maplibre_separate(tmp_path, monkeypatch):
+    # copia_vista_3d restituisce due hash: il modulo (vista-3d.js/.css) e MapLibre.
+    monkeypatch.setattr(build, "VISTA3D_OUT", tmp_path / "3d")
+    v = build.copia_vista_3d()
+    assert set(v) == {"3d", "maplibre"} and v["3d"] != v["maplibre"]
+    assert all(len(x) == 10 for x in v.values())
+
+
+def test_cache_lunga_solo_con_v():
+    # 2026-11-22: l'immutable dei dati vale solo con ?v=, cosi' un 404 non resta in cache un anno.
+    for produzione in (False, True):
+        regole = {h["source"]: h for h in build.config_vercel(produzione)["headers"]}
+        for s in ("/strade/(.*)", "/rete/(.*)", "/rete-bici/(.*)", "/piste/(.*)", "/copertura/(.*)",
+                  "/servizi/(.*)", "/3d/(.*)"):
+            assert regole[s]["has"] == [{"type": "query", "key": "v"}], s
+            assert {"key": "Cache-Control", "value": "public, max-age=31536000, immutable"} in regole[s]["headers"]
+
+
+def test_ritorno_2d_tile_riscaldate():
+    # 2026-11-22: le tile OSM tornano sotto la 3D prima del clic su 2D (intenzione) e, solo su
+    # desktop con una rete buona, in sottofondo a 3D ferma. Mai sul telefono all'avvio.
+    ag = (BASE / "vista-3d" / "aggancio.js").read_text(encoding="utf-8")
+    scalda = _funzione(ag.replace("\n    }\n", "\n  }\n"), "scalda2D")
+    assert "vistaDella3D()" in scalda and "base2D(true);" in scalda and "if (!aperta) return;" in scalda
+    assert '["pointerenter", "focus", "touchstart"].forEach(function (ev) {' in ag
+    assert "btn2d.addEventListener(ev, scalda2D," in ag
+    sotto = ag[ag.index("function riscaldaInSottofondo(giro)"):]
+    sotto = sotto[:sotto.index("\n    }\n")]
+    assert "if (mqTelefono.matches) return;" in sotto
+    assert "c.saveData" in sotto and "/2g|3g/.test(c.effectiveType" in sotto
+    assert 'm.once("idle"' in sotto and "MAPPA_INTRO.poi(" in sotto and "requestIdleCallback" in sotto and "4000" in sotto
+    assert "giro === giroApertura" in sotto
+    assert "if (aperta) riscaldaInSottofondo(giro);" in ag
+
+
+def test_3d_prestazioni_e_ritorni():
+    # Audit prestazioni della 3D (2026-11-22) e due ritorni: link #3d/<area> a 3D aperta,
+    # indietro del browser verso la 2D.
+    b = (BASE / "build.py").read_text(encoding="utf-8")
+    v = (BASE / "vista-3d" / "vista-3d.js").read_text(encoding="utf-8")
+    ag = (BASE / "vista-3d" / "aggancio.js").read_text(encoding="utf-8")
+    # P1 estrusioni opache: edifici della base e Roma in rilievo a 1
+    assert '"fill-extrusion-color": "#E7E0D8", "fill-extrusion-opacity": 1,' in b
+    assert "S.romaOp = 1;" in v and "op = su ? sfuma(max, H_TIPO.RIONE) : 0;" in v
+    # P3 servizi: a gesto finito, marcatori riusati, spinta in ordine di x
+    assert 'S.map.on("zoomend", function () { if (S === mio) zoomFinito(); });' in v and "clearTimeout(s.tZoom);" in v
+    assert "function chiaveSegno(tipo, g)" in v and "ord.sort(perX);" in v
+    # P4 solo le aree nel riquadro del passaggio
+    assert "function riquadroPassaggio()" in v and v.count("fuoriDa(k, r)") >= 3
+    # P5 mappa nascosta leggera
+    assert "maxTileCacheSize: 24" in v and 'F.el.style.width = F.el.style.height = "1px";' in v
+    # P7 offset solo se cambia
+    assert "function sposta(x, off)" in v and "x.marker.setOffset(off);" in v and v.count(".setOffset(") == 1
+    # link #3d/<area> a 3D aperta e indietro del browser
+    assert '(s.tipo === "area" || s.tipo === "municipio" || s.tipo === "roma")) {' in ag
+    assert "var ap = ritornoApplica || (hashIngresso != null" in ag
+    # limiti della sorgente della base: niente tile d'orizzonte fuori dalla camera
+    assert "st.sources.openmaptiles.bounds = [lim[0][0], lim[0][1], lim[1][0], lim[1][1]]" in v and "style: stileBase(c)," in v

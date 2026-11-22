@@ -1,11 +1,13 @@
   // ======================================================================
   // Vista 3D (inlinato dal build dentro lo script della 2D, da vista-3d/aggancio.js).
   // Qui solo il tasto 2D/3D, il caricatore e il contratto con window.Vista3D: MapLibre
-  // e il modulo (dist/3d/) si scaricano al primo "3D", mai al primo caricamento.
+  // e il modulo (dist/3d/) si scaricano al primo "3D" o, senza hash, al primo caricamento
+  // (si parte in 3D, vedi in fondo). Le tile OSM della 2D solo con la 2D a vista (base2D).
   // La 3D riceve i dati gia' decodificati e la selezione corrente; cio' che si sceglie
   // in 3D resta "pendente" e si applica alla 2D quando si torna in 2D.
-  // Hash: #3d, #3d/<codice area>, #3d/municipio-<n>, #3d/via=<nome> (convive con #<codice>,
-  // #via=, #15=).
+  // Hash: #3d, #3d/<codice area>, #3d/municipio-<n>, #3d/via=<nome>, #3d/15 e
+  // #3d/15=<lat>,<lon>[,bici] (la lente 15 minuti in 3D), #3d/ciclabili e #3d/ciclabili=grab
+  // o =<tratta> (la lente Ciclabili in 3D; convive con #<codice>, #via=, #15=, #ciclabili).
   // Cronologia: entrare in 3D col tasto aggiunge UNA voce (pushState); le scelte dentro
   // la 3D la riscrivono (replaceState). "Indietro" e il tasto 2D tornano alla voce di
   // prima, quindi la 3D non crea voci doppie e "Indietro" non esce dal sito.
@@ -15,7 +17,13 @@
     var btn2d = gruppoEl.querySelector('[data-vista="2d"]'), btn3d = gruppoEl.querySelector('[data-vista="3d"]');
     var contenitore = null, aperta = false, pendente = null, caricamento = null;
     var stiliAggiunti = false, giroApertura = 0;
-    var compattoDa3D = false, ritornoApplica = false, q15Salvato = null, muni2D = "", areaServizi = null;
+    var compattoDa3D = false, ritornoApplica = false, muni2D = "", areaServizi = null;
+    // l'URL della voce 2D lasciata col tasto 3D: tornandoci con l'indietro del browser la
+    // scelta fatta in 3D arriva alla 2D come col tasto 2D (chiudi3d(true), hashchange)
+    var hashIngresso = null;
+    // la lente della 3D: "quartieri" (la 3D di sempre), "15" (i 15 minuti in 3D) o "ciclabili"
+    // (le piste del Biciplan in 3D), vedi sotto
+    var lente3d = "quartieri";
     // il livello da cui si e' entrati nell'area della 3D (municipio o Roma): la x della
     // scheda e un tipo spento ci tornano, come deseleziona della 2D col suo menu
     var origine = { tipo: "roma" };
@@ -39,16 +47,32 @@
       var m = HASH_3D.exec(leggiHash());
       if (!m) return null;
       if (!m[1]) return { tipo: "roma" };
+      var m15 = /^15(?:=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(,bici)?)?$/.exec(m[1]);
+      if (m15) {
+        var la = parseFloat(m15[1]), lo = parseFloat(m15[2]), ok = isFinite(la) && isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180;
+        return { tipo: "15", punto: ok ? L.latLng(la, lo) : null, modo: ok ? (m15[3] ? "bici" : "piedi") : null };
+      }
+      var mc = /^ciclabili(?:=(.+))?$/.exec(m[1]);
+      if (mc) return { tipo: "ciclabili", resto: mc[1] || "" };
       var mm = /^municipio-(\d+)$/.exec(m[1]);
       if (mm) return { tipo: "municipio", arabo: parseInt(mm[1], 10) };
       var mv = /^via=(.+)$/.exec(m[1]);
       if (mv) return { tipo: "via", nome: mv[1] };
       return { tipo: "area", codice: m[1] };
     }
-    // con una via aperta, un'area che la via attraversa scrive la via (come la 2D)
-    function scriviHash(s, nuovaVoce) {
-      var h = "#3d" + (s.tipo === "area" ? "/" + (inVia(s) ? "via=" + encodeURIComponent(viaAttiva.via.nome) : encodeURIComponent(s.codice)) :
+    // con una via aperta, un'area che la via attraversa scrive la via (come la 2D); nella lente
+    // 15 minuti il punto, come #15= della 2D
+    function hashDi(s) {
+      if (lente3d === "15") {
+        var p = q15.attivo && q15.marker ? q15.marker.getLatLng() : null;
+        return "#3d/15" + (p ? "=" + p.lat.toFixed(4) + "," + p.lng.toFixed(4) + (q15.modo === "bici" ? ",bici" : "") : "");
+      }
+      if (lente3d === "ciclabili") return "#3d/" + hashCicl().slice(1);
+      return "#3d" + (s.tipo === "area" ? "/" + (inVia(s) ? "via=" + encodeURIComponent(viaAttiva.via.nome) : encodeURIComponent(s.codice)) :
         (s.tipo === "municipio" ? "/municipio-" + s.arabo : ""));
+    }
+    function scriviHash(s, nuovaVoce) {
+      var h = hashDi(s);
       if (nuovaVoce && history.pushState) history.pushState({ v3d: true }, "", h);
       else if (history.replaceState) history.replaceState(history.state, "", h);
     }
@@ -66,6 +90,7 @@
       return { tipo: "roma" };
     }
     function segna(in3d) {
+      base2D(!in3d);   // le tile OSM solo con la 2D a vista (template, base2D)
       btn2d.setAttribute("aria-pressed", String(!in3d));
       btn3d.setAttribute("aria-pressed", String(in3d));
     }
@@ -99,7 +124,7 @@
       if (!stiliAggiunti) {
         stiliAggiunti = true;
         ["3d/maplibre-gl.css", "3d/vista-3d.css"].forEach(function (href) {
-          var l = document.createElement("link"); l.rel = "stylesheet"; l.href = conVersione(href, "3d"); document.head.appendChild(l);
+          var l = document.createElement("link"); l.rel = "stylesheet"; l.href = conVersione(href, /maplibre/.test(href) ? "maplibre" : "3d"); document.head.appendChild(l);
         });
       }
       var ultimoMaplibre = null;
@@ -113,7 +138,7 @@
             return;
           }
           var s = document.createElement("script");
-          s.src = conVersione(src, "3d"); s.async = false;
+          s.src = conVersione(src, /maplibre/.test(src) ? "maplibre" : "3d"); s.async = false;
           s.onerror = function () { s.remove(); ko(); };
           if (i === 0) ultimoMaplibre = s;
           if (i === 1) s.onload = function () { if (window.Vista3D && window.maplibregl) ok(); else ko(); };
@@ -126,7 +151,7 @@
 
     function fallisci(msg, definitivo) {
       if (tourAttivo() && tour3D) chiudiTour();
-      chiudi3d(false, true);
+      chiudi3d(false);
       // la 3D si e' interrotta dopo il via: l'intro non resta appesa ad aspettare la citta'
       if (ponte && ponte.stato === "partita") compostaIntro();
       ponteNo();
@@ -140,7 +165,13 @@
     // silenzioso: l'avvio di default in 3D; senza WebGL vero si resta in 2D senza avviso.
     // ingresso: l'avvio sotto l'intro (vedi in fondo e opt.ingresso di Vista3D.apri).
     function apri3d(sel, daTasto, silenzioso, ingresso) {
-      if (aperta) { if (sel && sel.tipo === "via") apriViaDaLink(sel.nome); else if (sel && window.Vista3D) vola3d(sel); return; }
+      if (aperta) {
+        if (sel && sel.tipo === "via") apriViaDaLink(sel.nome);
+        else if (sel && sel.tipo === "15") entra15(sel);
+        else if (sel && sel.tipo === "ciclabili") entraCicl(sel);
+        else if (sel && window.Vista3D) vola3d(sel);
+        return;
+      }
       if (presentazioneOn) return;
       // #3d/via=<nome>: si apre quando c'e' lo stradario, dritta sull'area della via
       if (sel && sel.tipo === "via") {
@@ -156,6 +187,7 @@
       if (!webglProvato) {
         webglProvato = true;
         if (!webglDisponibile()) {
+          base2D(true);
           gruppoEl.hidden = true;
           if (selDaHash()) hash2D();
           if (!silenzioso) avviso("La vista 3D non è disponibile su questo dispositivo.");
@@ -164,15 +196,22 @@
       }
       if (tourAttivo() && !tour3D) chiudiTour();   // la guida della 3D apre la 3D lei stessa
       chiudiSchedaServizio();
-      // 15 minuti accesi: si chiudono e tornano, sullo stesso punto, al ritorno in 2D.
-      q15Salvato = null;
-      if (q15 && q15.attivo) {
-        var m15 = /^15=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(,bici)?$/.exec(leggiHash());
-        if (m15 && !(isFinite(parseFloat(m15[1])) && isFinite(parseFloat(m15[2])))) m15 = null;
-        q15Salvato = m15 ? L.latLng(parseFloat(m15[1]), parseFloat(m15[2])) : (q15.marker ? q15.marker.getLatLng() : true);
-        q15Disattiva();
-        if (m15 && history.replaceState) history.replaceState(history.state, "", "#15=" + m15[1] + "," + m15[2] + (m15[3] || ""));
-      }
+      // I 15 minuti accesi in 2D, la lente 15 minuti o un link #3d/15: la 3D si apre nella sua
+      // lente 15 minuti (entra15), sullo stesso punto. Il calcolo resta quello della 2D, acceso.
+      var da15 = sel && sel.tipo === "15" ? sel : null;
+      if (da15) sel = null;
+      // Lo stesso per la lente Ciclabili (o un link #3d/ciclabili): la 3D si apre nella sua lente
+      // Ciclabili (entraCicl), con la scheda accesa della 2D o quella del link.
+      var daCicl = sel && sel.tipo === "ciclabili" ? sel : null;
+      if (daCicl) sel = null;
+      // La 3D parte da cio' che la 2D guardava: la sua camera nasce piatta sullo stesso
+      // riquadro e da li' si inclina verso la selezione (prima partiva da Roma intera e
+      // volava). Dalla lente Ciclabili della 2D la lente 3D inquadra lo stesso riquadro.
+      var vista2D = null;
+      if (!ingresso) { try { var lb = map.getBounds(); vista2D = [lb.getWest(), lb.getSouth(), lb.getEast(), lb.getNorth()]; } catch (x) {} }
+      var vistaCicl2D = !daCicl && lente === "ciclabili" ? vista2D : null;
+      lente3d = VERSIONI.rete && !ingresso && (da15 || (q15 && q15.attivo) || lente === "15") ? "15" :
+        (VERSIONI.biciplan && !ingresso && (daCicl || lente === "ciclabili") ? "ciclabili" : "quartieri");
       aperta = true; segna(true);
       // il municipio che la 2D mostra davvero: il menu segue la 3D, la 2D no (applicaA2D)
       muni2D = activeMunicipio || "";
@@ -186,6 +225,7 @@
         { tipo: "municipio", arabo: parseInt(muni2D, 10) } : { tipo: "roma" });
       // Aperta da un link #3d/<...> la 2D e' altrove: al ritorno deve raggiungere la 3D.
       pendente = JSON.stringify(sel) === JSON.stringify(in2d) ? null : sel;
+      hashIngresso = daTasto ? location.pathname + location.search + location.hash : null;
       scriviHash(sel, !!daTasto);
       if (!contenitore) {
         contenitore = document.createElement("div");
@@ -198,7 +238,8 @@
       contenitore.innerHTML = '<div class="v3d-attesa">Preparo la vista 3D…</div>';
       document.body.classList.add("vista-3d-on");
       // la scheda della 2D sta sopra la 3D solo nell'area: subito quella dell'area di arrivo
-      var eArrivo = sel.tipo === "area" ? entryDi(sel.codice) : null;
+      // (nella lente 15 minuti niente scheda: l'area resta per il ritorno a Quartieri)
+      var eArrivo = sel.tipo === "area" && lente3d === "quartieri" ? entryDi(sel.codice) : null;
       schedaArea(eArrivo ? eArrivo.feature.properties : null);
       // cartiglio e indietro della barra: il livello di arrivo (o Roma, se si arriva in un'area)
       cartiglioSel = { tipo: "roma" }; cornice3d(sel.tipo === "area" ? { tipo: "roma" } : sel);
@@ -209,17 +250,16 @@
         contenitore.innerHTML = "";
         var ok = window.Vista3D.apri({
           contenitore: contenitore,
-          aree: QUARTIERI, municipi: MUNICIPI,
+          aree: QUARTIERI, municipi: MUNICIPI, contorno: ROMA_CONTORNO, vista2D: vista2D,
           palette: PALETTE, amaranto: AMARANTO,
           romani: municipioRomano, tipi: TIPO_SINGOLARE,
           categorie: SERVIZI_CATEGORIE, gruppi: SERVIZI_GRUPPI, attive: serviziAttive, icone: ICONE_SVG, grappolo: htmlGrappolo,
           servizi: function () { return caricaServizi().then(function (r) { return r ? serviziDati : null; }); },
-          // scheda del servizio (componente della 2D, sopra la 3D); i 15 minuti sono della 2D:
-          // si torna in 2D e partono dal servizio, come "15 min" della scheda d'area
+          // scheda del servizio (componente della 2D, sopra la 3D); "15 minuti da qui" resta in
+          // 3D: la lente 15 minuti parte (o si sposta) dal servizio
           schedaServizio: function (props, ll, el) {
             apriSchedaServizio(props, ll, el, { quindici: function (p) {
-              dopoChiusura = function () { setTimeout(function () { avvia15DaPunto(p); }, 0); };
-              torna2D();
+              if (VERSIONI.rete && p) entra15({ punto: L.latLng(p.lat, p.lng) });
             } });
           },
           chiudiScheda: chiudiSchedaServizio,
@@ -278,10 +318,15 @@
           },
           onErrore: function (msg, definitivo) { aperta = true; fallisci(msg, definitivo !== false); }
         });
-        if (ok === false && aperta) fallisci("La vista 3D non è disponibile su questo dispositivo.", true);
+        if (ok === false && aperta) { fallisci("La vista 3D non è disponibile su questo dispositivo.", true); return; }
+        // la lente 15 minuti: la 3D la applica appena la mappa e' pronta
+        if (aperta && lente3d === "15") { lente3d = "quartieri"; entra15(da15 || {}); }
+        // la lente Ciclabili: allo stesso modo
+        else if (aperta && lente3d === "ciclabili") { lente3d = "quartieri"; entraCicl(daCicl || { vista2D: vistaCicl2D }); }
         // statistiche: il tasto 3D conta solo qui, a 3D aperta davvero (non senza WebGL, non
         // nella presentazione, non se il caricamento fallisce); la guida e' esclusa da traccia
-        else if (daTasto && aperta) traccia("vista", { modo: "3D" });
+        if (daTasto && aperta) traccia("vista", { modo: "3D" });
+        if (aperta) riscaldaInSottofondo(giro);
       }).catch(function () { if (aperta && giro === giroApertura) fallisci("La vista 3D non si è caricata: riprova più tardi.", false); });
     }
 
@@ -313,9 +358,18 @@
     }
 
     // applica=false: la 2D ha gia' qualcosa da fare (via cercata, presentazione, hash).
-    // ripristina15: riaccende i 15 minuti chiusi all'apertura (ritorno "vero" in 2D).
-    function chiudi3d(applica, ripristina15) {
+    // Dalla lente 15 minuti i 15 minuti restano accesi: la 2D li ha gia' (punto, strade e
+    // servizi li disegna lei, la 3D li riceve) e si ritrova sul calcolo, con #15=.
+    function chiudi3d(applica) {
       if (!aperta) return;
+      var era15 = lente3d === "15", eraCicl = lente3d === "ciclabili";
+      // dalla lente Ciclabili la 2D resta nella lente, sul punto che la 3D guardava
+      var vistaCicl = eraCicl ? vistaDella3D() : null;
+      // da Quartieri la 2D riparte dal punto che la 3D guardava, senza animazione: prima
+      // ripartiva da dove l'aveva lasciata (spesso Roma intera) e volava per 1,2 s fino alla
+      // selezione. I 15 minuti hanno il loro inquadramento (q15Inquadra).
+      var vistaQ = !era15 && !eraCicl ? vistaDella3D() : null;
+      lente3d = "quartieri";
       aperta = false; segna(false);
       area3d = false; avvisoPiste();
       chiudiSchedaServizio();
@@ -323,15 +377,18 @@
       if (contenitore) { contenitore.hidden = true; contenitore.innerHTML = ""; contenitore.style.background = ""; }
       document.body.classList.remove("vista-3d-on");
       map.invalidateSize();
+      if (vistaQ) { try { map.setView(vistaQ.centro, vistaQ.zoom, { animate: false }); } catch (x) {} }
       servizi2D();
       aggiornaServizi2D();
-      var s = pendente, punto = q15Salvato; pendente = null; q15Salvato = null;
+      // nella lente la selezione della 3D non e' cambiata, e applicata coi 15 minuti accesi
+      // sposterebbe il punto (selezionaEntry): la 2D tiene la sua
+      var s = era15 || eraCicl ? null : pendente; pendente = null;
       // senza una scelta da applicare (Indietro, ricerca, guida) l'elenco torna quello
       // della 2D; con una scelta resta quello della 3D e applicaA2D ci porta la 2D
       if (!(applica && s)) elenco2D();
       if (applica) {
         if (s) applicaA2D(s);
-        else hash2D();
+        else if (!era15 && !eraCicl) hash2D();
       }
       // una via aperta in 3D resta solo se la 2D e' su un'area che la via attraversa
       if (viaAttiva && !(selectedEntry && inVia({ tipo: "area", codice: selectedEntry.feature.properties.codice }))) pulisciVia();
@@ -344,9 +401,17 @@
         infoPanel.classList.remove("visible");
         if (serviziPanelEl) posizionaServiziPanel();
       }
-      if (ripristina15 && punto) {
-        q15Attiva(true, "3d");   // un ripristino: le statistiche non lo contano, le piste restano come sono
-        if (punto !== true) q15Piazza(punto, !s);
+      if (era15 && q15.attivo) {
+        q15Inquadra(false);
+        var p = q15.marker ? q15.marker.getLatLng() : null;
+        if (history.replaceState) history.replaceState(null, "", p ? "#15=" + p.lat.toFixed(4) + "," + p.lng.toFixed(4) + (q15.modo === "bici" ? ",bici" : "") :
+          (hashLente() || location.pathname + location.search));
+      }
+      if (eraCicl && lente === "ciclabili") {
+        if (vistaCicl) { try { map.setView(vistaCicl.centro, vistaCicl.zoom, { animate: false }); } catch (x) {} }
+        // l'hash della lente solo nel ritorno voluto (tasto 2D, Esc, indietro): con una
+        // navigazione (presentazione, hash scritto a mano) l'hash e' gia' quello giusto
+        if (applica && history.replaceState) history.replaceState(null, "", hashCicl());
       }
       if (dopoChiusura) { var f = dopoChiusura; dopoChiusura = null; f(); }
     }
@@ -359,8 +424,8 @@
       if (voceNostra()) {
         ritornoApplica = true;
         history.back();
-        setTimeout(function () { if (aperta && ritornoApplica) { ritornoApplica = false; chiudi3d(true, true); } }, 600);
-      } else chiudi3d(true, true);
+        setTimeout(function () { if (aperta && ritornoApplica) { ritornoApplica = false; chiudi3d(true); } }, 600);
+      } else chiudi3d(true);
     }
 
     // Con la 3D aperta basta il pannello (coperto, ma pronto e coerente); i marker della
@@ -531,7 +596,16 @@
     }
 
     function segnaOrigine(s) { if (s.tipo !== "area") origine = s; }
+    // Nella lente 15 minuti un'area scelta (elenco, ricerca) sposta il punto, come la 2D coi
+    // 15 minuti accesi; municipio e Roma tornano a Quartieri e ci volano.
     function vola3d(s) {
+      if (in15()) {
+        var e15 = s.tipo === "area" ? entryDi(s.codice) : null, c15 = e15 && centro15Di(e15);
+        if (c15) { q15Piazza(c15, true); return; }
+        esci15();
+      }
+      // la lente Ciclabili non ha schede d'area: un'area (o un municipio) scelta torna a Quartieri, come la 2D
+      esciCicl();
       viaSegue(s);
       pendente = s; scriviHash(s); segnaOrigine(s); cornice3d(s);
       if (window.Vista3D) window.Vista3D.seleziona(s);
@@ -575,7 +649,11 @@
     // Riassegnate: la ricerca (risultati della barra laterale e della barra del telefono,
     // Invio nel campo) e i chip del blocco "via" le chiamano per nome.
     var mostraVia2D = mostraVia;
-    mostraVia = function (v) { if (aperta && !presentazioneOn) mostraVia3d(v); else mostraVia2D(v); };
+    mostraVia = function (v) {
+      if (in15() && !presentazioneOn) via15(v);
+      else if (aperta && !presentazioneOn) { esciCicl(); mostraVia3d(v); }
+      else mostraVia2D(v);
+    };
     var selezionaEntry2D = selezionaEntry;
     selezionaEntry = function (entry, daLista) {
       if (!aperta || presentazioneOn) return selezionaEntry2D.apply(this, arguments);
@@ -636,7 +714,8 @@
     // e a ogni cambio (Vista3D.ciclabili). Il passaggio fra 2D e 3D non lo tocca. In 3D le
     // piste stanno solo sul tetto della tessera d'area: senza area aperta, accese, l'avviso.
     var area3d = false;
-    function avvisoPiste() { ciclSenzaTetto = aperta && !area3d; ciclabiliAvviso(); }
+    // nella lente 15 minuti le piste stanno a terra: niente avviso
+    function avvisoPiste() { ciclSenzaTetto = aperta && !area3d && lente3d === "quartieri"; ciclabiliAvviso(); }
     ciclabiliA3D = function () {
       if (aperta && window.Vista3D && window.Vista3D.ciclabili) window.Vista3D.ciclabili(ciclabiliPer3D());
     };
@@ -676,26 +755,26 @@
     resetBtn.addEventListener("click", function (ev) {
       if (!aperta) return;
       ev.stopImmediatePropagation(); ev.preventDefault();
+      if (in15()) { esci15(true); return; }
+      if (inCicl()) { if (bpSch.tipo) bpChiudiScheda(); else esciCicl(); return; }
       var s = window.Vista3D && window.Vista3D.selezione();
       if (s && s.tipo === "area") deseleziona3d(true);
       else { var dest = { tipo: "roma" }; vola3d(dest); elencoSegue(dest); }
     }, true);
-    // "15 min" della scheda: i 15 minuti sono della 2D. Si torna in 2D (come col tasto 2D,
-    // la cronologia resta pulita) e, a 2D pronta sull'area, partono da li'.
+    // "15 min" della scheda: la lente 15 minuti della 3D, dal centro dell'area aperta (o dalla
+    // via aperta), come avvia15DaScheda della 2D.
     document.getElementById("info-q15-btn").addEventListener("click", function (ev) {
       if (!aperta) return;
       ev.stopImmediatePropagation(); ev.preventDefault();
-      dopoChiusura = function () { setTimeout(avvia15DaScheda, 0); };
-      torna2D();
+      var s = window.Vista3D && window.Vista3D.selezione(), e = s && s.tipo === "area" ? entryDi(s.codice) : null;
+      entra15({ punto: e ? centro15Di(e) : null });
     }, true);
-    // Livelli > "A piedi in 15 minuti da un punto" (telefono): stessa strada. Senza, i 15
-    // minuti si accendevano sotto la 3D, col pannello coperto e il cartiglio sparito.
+    // Livelli > "A piedi in 15 minuti da un punto" (telefono): la lente, senza punto.
     document.getElementById("livelli-q15").addEventListener("click", function (ev) {
       if (!aperta) return;
       ev.stopImmediatePropagation(); ev.preventDefault();
       chiudiLivelli();
-      dopoChiusura = function () { setTimeout(function () { if (!q15.attivo) q15Attiva(false); }, 0); };
-      torna2D();
+      entra15({});
     }, true);
     // Il tasto posizione sopra la 3D: l'area trovata si apre in 3D.
     var posizioneTrovata2D = posizioneTrovata;
@@ -709,6 +788,39 @@
     // in apri3d, quando la 3D si e' aperta
     btn3d.addEventListener("click", function () { apri3d(null, true); });
     btn2d.addEventListener("click", function () { if (aperta) traccia("vista", { modo: "2D" }); torna2D(); });
+
+    // Il ritorno in 2D senza fondo vuoto: le tile OSM escono sotto la 3D (segna, base2D) e
+    // tornano prima del clic. scalda2D mette la 2D dove guarda la 3D (come chiudi3d, da
+    // Quartieri) e aggiunge la base sotto la 3D; se poi la 3D si sposta di molto non si
+    // ritoglie, basta che ci sia.
+    function scalda2D() {
+      if (!aperta) return;
+      var v = lente3d === "quartieri" ? vistaDella3D() : null;
+      if (v) { try { map.setView(v.centro, v.zoom, { animate: false }); } catch (x) {} }
+      base2D(true);
+    }
+    // 1. sull'intenzione: dito o puntatore sul tasto 2D, o il fuoco da tastiera (qualche
+    // centinaio di ms prima del clic)
+    ["pointerenter", "focus", "touchstart"].forEach(function (ev) {
+      btn2d.addEventListener(ev, scalda2D, ev === "touchstart" ? { passive: true } : false);
+    });
+    // 2. in sottofondo, solo su desktop e su una rete buona: a 3D ferma (idle di MapLibre),
+    // a intro finita, dopo 4 s e a CPU libera. Sul telefono mai: costa byte a chi non torna.
+    function riscaldaInSottofondo(giro) {
+      if (mqTelefono.matches) return;
+      var c = navigator.connection;
+      if (c && (c.saveData || /2g|3g/.test(c.effectiveType || ""))) return;
+      var m = window.Vista3D && window.Vista3D.mappa && window.Vista3D.mappa();
+      if (!m || !m.once) return;
+      m.once("idle", function () {
+        window.MAPPA_INTRO.poi(function () {
+          setTimeout(function () {
+            var ric = window.requestIdleCallback || function (f) { return setTimeout(f, 1); };
+            ric(function () { if (aperta && giro === giroApertura) scalda2D(); }, { timeout: 3000 });
+          }, 4000);
+        });
+      });
+    }
 
     // In 3D l'elenco, il filtro municipio e la ricerca (aree e vie, vedi mostraVia e
     // selezionaEntry sopra) fanno volare la 3D; la guida e la presentazione riportano in 2D
@@ -757,9 +869,254 @@
       if (!aperta || !window.Vista3D || !window.Vista3D.filtraTipi) return;
       if (!(ev.target.closest && ev.target.closest(".tipo-btn"))) return;
       window.Vista3D.filtraTipi(activeTipi);
+      if (in15() || inCicl()) return;   // nella lente cambiano solo i confini; l'area del ritorno resta
       var s = window.Vista3D.selezione(), e = s && s.tipo === "area" ? entryDi(s.codice) : null;
       if (e && !activeTipi[e.feature.properties.tipo]) deseleziona3d();
     });
+    // ---------- Lente 15 minuti in 3D ----------
+    // Il selettore delle lenti resta sopra la 3D: "15 minuti" non torna piu' in 2D. La 3D passa
+    // alla modalita' piatta (Vista3D.lente) e il calcolo resta quello della 2D, acceso come in
+    // 2D (q15Attiva, q15Piazza, pannello #q15-panel sopra la 3D): il tocco sulla 3D e il
+    // segnaposto trascinato chiamano q15Piazza, e punto, strade e servizi della 2D arrivano
+    // alla 3D da quindiciA3D (Vista3D.quindici). La Leaflet coperta ha lo stesso calcolo:
+    // tornando in 2D (chiudi3d) i 15 minuti sono gia' li', sullo stesso punto. "Quartieri", la
+    // x del pannello, Esc e l'indietro del telefono tornano alla 3D di prima (esci15).
+    function in15() { return aperta && lente3d === "15"; }
+    // da: { punto (L.LatLng), modo ("piedi" | "bici", da un link) }, tutto facoltativo
+    function entra15(da) {
+      da = da || {};
+      if (!aperta || !VERSIONI.rete) return;
+      var nuova = lente3d !== "15";
+      if (nuova) {
+        lente3d = "15";
+        chiudiSchedaServizio();
+        // la 3D lascia l'area (la scheda e il pannello Servizi dell'area se ne vanno, onArea)
+        if (window.Vista3D && window.Vista3D.lente) window.Vista3D.lente("15", { tocco: tocco15, margini: margini15 });
+        avvisoPiste();
+      }
+      if (da.modo) q15.modo = da.modo === "bici" && VERSIONI.bici ? "bici" : "piedi";
+      // da un link (modo) e' un ripristino: le statistiche contano solo l'accensione di chi visita
+      if (da.punto) {
+        if (!q15.attivo) q15Attiva(true, !!da.modo);
+        q15Piazza(da.punto, true);
+      } else if (!q15.attivo) q15Attiva(false, !!da.modo);
+      else if (nuova) quindiciA3D("tutto", true);
+      scriviHash(null);
+    }
+    function esci15() {
+      if (lente3d !== "15") return;
+      lente3d = "quartieri";
+      if (q15.attivo) q15Disattiva2D();
+      lenteSegna("quartieri");
+      if (window.Vista3D && window.Vista3D.lente) window.Vista3D.lente("quartieri");
+      avvisoPiste();
+      var s = (window.Vista3D && window.Vista3D.selezione && window.Vista3D.selezione()) || pendente || { tipo: "roma" };
+      // elenco e menu tornano sulla selezione della 3D (nella lente un'area scelta spostava solo il punto)
+      scriviHash(s); cornice3d(s); elencoSegue(s);
+    }
+    // vaiLente della 2D a 3D aperta (guida3D.lente): Quartieri, 15 minuti e Ciclabili restano in 3D
+    function lenteIn3D(nome, opz) {
+      if (nome !== "quartieri" && nome !== "15" && nome !== "ciclabili") return false;
+      if (nome === "15" && !VERSIONI.rete) return false;
+      if (nome === "ciclabili" && !VERSIONI.biciplan) return false;
+      if (nome === lente3d) return true;
+      var persona = !(opz && (opz.daHash || opz.silenzioso));
+      if (nome === "15") entra15({});
+      else if (nome === "ciclabili") entraCicl({});
+      else { esci15(); esciCicl(); }
+      if (persona) traccia("lente", { nome: nome });
+      return true;
+    }
+    function tocco15(ll) { q15Piazza(L.latLng(ll.lat, ll.lng), true); }
+    function margini15() {
+      return marginiLente(q15Panel.classList.contains("visible") && !q15Panel.classList.contains("ceduto") ? q15Panel : null);
+    }
+    // px della 3D coperti dalla 2D nella lente: barra e lenti in alto, il pannello della lente
+    // (pannello, o null) a destra (desktop) o in basso (telefono)
+    function marginiLente(pannello) {
+      var w = contenitore ? contenitore.getBoundingClientRect() : null, m = { top: 0, right: 0, bottom: 0, left: 0 };
+      if (!w || !w.height) return m;
+      ["barra-mappa", "lenti"].forEach(function (id) {
+        var el = document.getElementById(id), cs = el && getComputedStyle(el);
+        if (!el || cs.display === "none" || cs.visibility === "hidden") return;
+        var r = el.getBoundingClientRect();
+        if (r.width && r.height && r.top < w.top + w.height / 2) m.top = Math.max(m.top, Math.round(r.bottom - w.top));
+      });
+      var p = pannello ? pannello.getBoundingClientRect() : null;
+      if (p && p.width && p.height) {
+        if (mqTelefono.matches) m.bottom = Math.max(0, Math.round(w.bottom - p.top));
+        else m.right = Math.max(0, Math.round(w.right - p.left));
+      }
+      return m;
+    }
+    // Una via cercata nella lente: il punto va sulla via (il suo vertice piu' vicino al centro
+    // del tracciato), come mostraVia della 2D coi 15 minuti accesi.
+    function via15(v) {
+      if (suMobile()) chiudiDrawer();
+      lineeVia(v).then(function (linee) {
+        if (!in15()) return;
+        var b = [Infinity, Infinity, -Infinity, -Infinity], meglio = null, d = Infinity;
+        linee.forEach(function (l) { l.forEach(function (q) { b = [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])]; }); });
+        var cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+        linee.forEach(function (l) { l.forEach(function (q) { var dd = (q[0] - cx) * (q[0] - cx) + (q[1] - cy) * (q[1] - cy); if (dd < d) { d = dd; meglio = q; } }); });
+        if (meglio) q15Piazza(L.latLng(meglio[1], meglio[0]), true); else avviso("La via non si è trovata.");
+      }).catch(function () { if (in15()) avviso("La via non si è caricata: riprova più tardi."); });
+    }
+    quindiciA3D = function (cosa, inquadra) {
+      if (!in15() || !window.Vista3D || !window.Vista3D.quindici) return;
+      if (cosa === null) { window.Vista3D.quindici(null); return; }
+      var d = {}, tutto = cosa === "tutto";
+      if (tutto || cosa === "punto") { var p = q15.attivo && q15.marker ? q15.marker.getLatLng() : null; d.punto = p ? { lng: p.lng, lat: p.lat } : null; }
+      if (tutto || cosa === "linee") d.linee = (q15.linee || []).map(function (l) { return l.map(function (q) { return [q[1], q[0]]; }); });
+      if (tutto || cosa === "servizi") d.servizi = q15.attivo ? serviziFocusCorrenti.map(function (x) { return { props: x.props, latlng: { lat: x.latlng.lat, lng: x.latlng.lng } }; }) : [];
+      if (inquadra) d.inquadra = true;
+      window.Vista3D.quindici(d);
+    };
+    // ---------- Lente Ciclabili in 3D ----------
+    // Come i 15 minuti: "Ciclabili" non torna in 2D. La 3D passa alla modalita' piatta
+    // (Vista3D.lente) e la lente resta quella della 2D (lenteSegna: pannello #lente-ciclabili,
+    // caselle, scheda, ricerca, timeline), accesa anche sulla Leaflet coperta. Strati, linee
+    // accese, via cercata e inquadrature arrivano alla 3D da biciplanA3D (Vista3D.biciplan); il
+    // tocco sulla 3D porta la tratta (o la linea di OSM) toccata e apre la stessa scheda della 2D.
+    // La timeline e' della 2D: un anno diverso da Oggi torna in 2D, con la lente accesa.
+    // "Quartieri", Esc e l'indietro del telefono (a scheda chiusa) tornano alla 3D di prima
+    // (esciCicl); il tasto 2D lascia la 2D nella lente, sul punto che la 3D guardava (#ciclabili).
+    function inCicl() { return aperta && lente3d === "ciclabili"; }
+    // lo stato della 2D, tenuto anche a 3D chiusa: entrando nella lente la 3D lo riceve intero
+    var bpPer3D = { linee: null, sel: null, via: null };
+    // le linee [lat, lon] della 2D (una linea o un array di linee) in [lon, lat]
+    function lonLatLinee(x) {
+      if (!x || !x.length) return [];
+      var linee = typeof x[0][0] === "number" ? [x] : x;
+      return linee.map(function (l) { return l.map(function (q) { return [q[1], q[0]]; }); });
+    }
+    function lineePer3D() {
+      if (!bp.pronto || !cicl.g) return null;
+      if (!bpPer3D.linee) {
+        bpPer3D.linee = {
+          tratte: bp.dati.t.map(function (t) { return { i: t.i, g: t.g, l: t.l || 0, linee: lonLatLinee(t.ll) }; }),
+          piste: lonLatLinee(cicl.g.piste), corsie: lonLatLinee(cicl.g.corsie)
+        };
+      }
+      return bpPer3D.linee;
+    }
+    function selPer3D(pezzi) {
+      return pezzi ? pezzi.map(function (p) { return { linee: lonLatLinee(p.ll), colore: p.colore, puntini: !!p.puntini, corsia: !!p.corsia }; }) : null;
+    }
+    function riquadro(linee) {
+      var b = [Infinity, Infinity, -Infinity, -Infinity];
+      linee.forEach(function (x) {
+        lonLatLinee(x).forEach(function (l) { l.forEach(function (q) { b = [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])]; }); });
+      });
+      return b;
+    }
+    function accesoPer3D() { return { fatte: !!bp.acceso.fatte, corso: !!bp.acceso.corso, previste: !!bp.acceso.previste, grab: !!bp.acceso.grab }; }
+    // tutto lo stato della lente alla 3D (entrata, dati arrivati, caselle)
+    function biciplanTutto() {
+      if (!inCicl() || !window.Vista3D || !window.Vista3D.biciplan) return;
+      var linee = lineePer3D();
+      if (!linee) return;
+      window.Vista3D.biciplan({ linee: linee, acceso: accesoPer3D(), sel: bpPer3D.sel, via: bpPer3D.via });
+    }
+    biciplanA3D = function (cosa, a, b) {
+      if (cosa === "sel") bpPer3D.sel = selPer3D(a);
+      else if (cosa === "via") bpPer3D.via = a ? lonLatLinee(a) : null;
+      if (!inCicl() || !window.Vista3D || !window.Vista3D.biciplan) return false;
+      if (cosa === "strati") {
+        // la timeline e' della 2D: fuori da Oggi si torna in 2D, con la lente e l'anno
+        if (bp.anno !== "oggi") { torna2D(); return false; }
+        biciplanTutto();
+      } else if (cosa === "sel") window.Vista3D.biciplan({ sel: bpPer3D.sel });
+      else if (cosa === "via") window.Vista3D.biciplan({ via: bpPer3D.via });
+      else if (cosa === "inquadra" || cosa === "tieni") {
+        // linee: un array di linee [lat, lon] (bpInquadra la riceve anche piatta: una linea sola)
+        var gruppi = a && a.length && typeof a[0][0] === "number" ? [a] : (a || []);
+        window.Vista3D.biciplan({ inquadra: { box: riquadro(gruppi), zoomMax: cosa === "tieni" ? null : (b && b.maxZoom) || 16, seFuori: cosa === "tieni" } });
+      } else if (cosa === "hash") {
+        if (history.replaceState) history.replaceState(history.state, "", "#3d/" + String(a || "#ciclabili").slice(1));
+      }
+      return true;
+    };
+    // L'hash della lente nella 2D: la scheda accesa (tratta o GRAB), se c'e'
+    function hashCicl() {
+      var d = bpSchedaEl.dataset;
+      return "#ciclabili" + (d.tipo === "tratta" && d.tratta ? "=" + d.tratta : (d.tipo === "grab" ? "=grab" : ""));
+    }
+    // centro e zoom della 3D per la Leaflet (le tessere della 3D sono da 512 px: uno zoom in piu')
+    function vistaDella3D() {
+      var m = window.Vista3D && window.Vista3D.mappa && window.Vista3D.mappa();
+      if (!m) return null;
+      var c = m.getCenter();
+      return { centro: L.latLng(c.lat, c.lng), zoom: Math.round(m.getZoom() + 1) };
+    }
+    // da: { resto } (dal link #3d/ciclabili=<resto>) o { vista2D: [ovest, sud, est, nord] } (la
+    // 3D aperta dalla lente della 2D: la camera parte da li'), facoltativo
+    function entraCicl(da) {
+      da = da || {};
+      if (!aperta || !VERSIONI.biciplan) return;
+      if (lente3d !== "ciclabili") {
+        var era15 = lente3d === "15";
+        lente3d = "ciclabili";
+        chiudiSchedaServizio();
+        chiudiLivelli();
+        // dai 15 minuti: il calcolo si spegne (la 3D toglie il suo disegno cambiando lente)
+        if (era15 && q15.attivo) q15Disattiva2D();
+        if (window.Vista3D && window.Vista3D.lente) window.Vista3D.lente("ciclabili", { tocco: toccoCicl, margini: marginiCicl });
+        avvisoPiste();
+        // la lente della 2D: pannello, caselle e dati (gia' accesa se la 3D si apre dalla lente)
+        lenteSegna("ciclabili");
+      }
+      scriviHash(null);
+      bpCarica().then(function () {
+        if (!inCicl()) return;
+        biciplanTutto();
+        if (da.resto) bpDaHash("ciclabili=" + da.resto);
+        else if (da.vista2D) window.Vista3D.biciplan({ inquadra: { box: da.vista2D, zoomMax: 17 } });
+      }, function () {
+        if (!inCicl()) return;
+        avviso(BP_AVVISO);
+        esciCicl();
+      });
+    }
+    function esciCicl() {
+      if (lente3d !== "ciclabili") return;
+      lente3d = "quartieri";
+      // spegne la lente della 2D (scheda, pannello, strati): la 3D torna a Quartieri
+      lenteSegna("quartieri");
+      if (window.Vista3D && window.Vista3D.lente) window.Vista3D.lente("quartieri");
+      avvisoPiste();
+      var s = (window.Vista3D && window.Vista3D.selezione && window.Vista3D.selezione()) || pendente || { tipo: "roma" };
+      scriviHash(s); cornice3d(s); elencoSegue(s);
+    }
+    // Il tocco sulla 3D: la tratta del Biciplan, poi la linea di OSM, come la 2D (bp.tocco e il
+    // clic sulla mappa); a vuoto chiude la scheda o la via cercata.
+    function toccoCicl(ll) {
+      if (!bp.pronto || bp.anno !== "oggi") return;
+      var p = ll && ll.pista, t = p && p.tratta != null ? bp.perId[p.tratta] : null;
+      if (t) { bp.tocco(t, null); return; }
+      var lst = p && p.osm && cicl.g ? (p.osm.c ? cicl.g.corsie : cicl.g.piste) : null, l = lst && lst[p.osm.i];
+      if (l) { bpSchedaOsm({ tipo: p.osm.c ? "Corsia" : "Pista", ll: l, b: L.latLngBounds(l) }); bpTieniSopra([l]); return; }
+      if (bpSch.tipo) bpChiudiScheda();
+      else if (bpSch.viaOn) bpSpegni();
+    }
+    function marginiCicl() { return marginiLente(bpEl.hidden ? null : bpEl); }
+
+    // Riassegnate (chi le chiama per nome passa di qui). q15Piazza nella lente scrive #3d/15=
+    // tenendo la voce di cronologia della 3D; q15Disattiva (x del pannello, foglio trascinato
+    // giu') nella lente torna a Quartieri.
+    var q15Piazza2D = q15Piazza;
+    q15Piazza = function () {
+      if (!in15()) return q15Piazza2D.apply(this, arguments);
+      var st = history.state, r = q15Piazza2D.apply(this, arguments);
+      if (history.replaceState) history.replaceState(st, "", hashDi(null));
+      return r;
+    };
+    var q15Disattiva2D = q15Disattiva;
+    q15Disattiva = function () {
+      if (in15()) { esci15(); return; }
+      return q15Disattiva2D.apply(this, arguments);
+    };
+
     // La guida alla mappa (template, costruisciStep3D) racconta la 3D e finisce nei 15 minuti
     // della 2D: muove la 3D da qui, con le stesse strade del tasto, dell'elenco e della x.
     guida3D = {
@@ -768,7 +1125,7 @@
         if (gruppoEl.hidden || presentazioneOn) return false;
         if (!webglProvato) {
           webglProvato = true;
-          if (!webglDisponibile()) { gruppoEl.hidden = true; return false; }
+          if (!webglDisponibile()) { base2D(true); gruppoEl.hidden = true; return false; }
         }
         return true;
       },
@@ -777,11 +1134,14 @@
       // se non c'e' gia'
       vola: function (s) {
         if (!aperta) { apri3d(s, true); return; }
+        esci15(); esciCicl();   // la guida racconta Quartieri
         var cor = window.Vista3D && window.Vista3D.selezione ? window.Vista3D.selezione() : pendente;
         if (cor && JSON.stringify(cor) === JSON.stringify(s)) return;
         vola3d(s); elencoSegue(s);
       },
-      // come "15 min" della scheda: si torna in 2D e poi, a 2D pronta, parte poi()
+      // le lenti che la 3D ha (vaiLente della 2D, a 3D aperta): true se la lente resta in 3D
+      lente: lenteIn3D,
+      // si torna in 2D e poi, a 2D pronta, parte poi()
       torna2D: function (poi) {
         if (!aperta) { poi(); return; }
         dopoChiusura = function () { setTimeout(poi, 0); };
@@ -798,6 +1158,10 @@
       ev.stopPropagation(); ev.preventDefault();
       var pop = contenitore && contenitore.querySelector(".v3d-popup:not([hidden])");
       if (pop) { if (window.Vista3D && window.Vista3D.chiudiPopup) window.Vista3D.chiudiPopup(); else pop.hidden = true; return; }
+      // nella lente 15 minuti Esc chiude i 15 minuti, come nella 2D: si torna a Quartieri
+      if (in15()) { esci15(true); return; }
+      // nella lente Ciclabili Esc chiude la scheda (o la via cercata), poi torna a Quartieri
+      if (inCicl()) { if (bpSch.tipo) bpChiudiScheda(); else if (bpSch.viaOn) bpSpegni(); else esciCicl(); return; }
       // con una via aperta Esc fa come nella 2D: lascia l'area e la via (come la x)
       if (viaAttiva) { deseleziona3d(); return; }
       torna2D();
@@ -808,12 +1172,25 @@
       var s = selDaHash();
       if (s && !aperta) apri3d(s, false);
       else if (s && aperta && s.tipo === "via") apriViaDaLink(s.nome);
+      else if (s && aperta && s.tipo === "15") entra15(s);
+      else if (s && aperta && s.tipo === "ciclabili") entraCicl(s);
       else if (s && aperta && ((s.tipo === "area" && !entryDi(s.codice)) || (s.tipo === "municipio" && !(s.arabo >= 1 && s.arabo <= 15)))) {
         // hash non valido a 3D aperta: l'URL torna a quello della selezione corrente
         var cor = window.Vista3D && window.Vista3D.selezione && window.Vista3D.selezione();
         scriviHash(cor && cor.tipo ? cor : (pendente && pendente.tipo ? pendente : { tipo: "roma" }));
       }
-      else if (!s && aperta) { var ap = ritornoApplica; ritornoApplica = false; chiudi3d(ap, !presentazioneAttivaDaHash()); }
+      // un'area, un municipio o Roma a 3D aperta (un link #3d/<...> incollato, avanti e indietro):
+      // la 3D ci va, uscendo dalla lente Ciclabili (vola3d; nei 15 minuti l'area sposta il punto)
+      else if (s && aperta && (s.tipo === "area" || s.tipo === "municipio" || s.tipo === "roma")) {
+        var ora3d = window.Vista3D && window.Vista3D.selezione && window.Vista3D.selezione();
+        if (lente3d !== "quartieri" || JSON.stringify(ora3d) !== JSON.stringify(s)) vola3d(s);
+      }
+      else if (!s && aperta) {
+        // il tasto 2D (ritornoApplica) o l'indietro del browser fino alla voce lasciata entrando
+        var ap = ritornoApplica || (hashIngresso != null && location.pathname + location.search + location.hash === hashIngresso);
+        ritornoApplica = false; hashIngresso = null;
+        chiudi3d(ap);
+      }
     });
     var ponte = null;   // il passaggio dall'intro (avviaSottoIntro, sotto)
     var iniziale = selDaHash();
@@ -826,6 +1203,7 @@
       if (window.MAPPA_INTRO.attiva && window.MAPPA_INTRO.disegno) avviaSottoIntro();
       else window.MAPPA_INTRO.poi(function () {
         if (!aperta && !leggiHash() && !presentazioneOn) apri3d({ tipo: "roma" }, false, true);
+        else if (!aperta) base2D(true);   // si resta in 2D (un link, la presentazione): le tile
       });
     }
 
@@ -858,6 +1236,7 @@
     function ponteNo() {
       if (!ponte || (ponte.stato !== "attesa" && ponte.stato !== "pronta")) return;
       ponte.stato = "no";
+      if (!aperta) base2D(true);   // l'intro si posa sulla 2D: le tile tornano
       if (window.MAPPA_INTRO.ponteCambiato) window.MAPPA_INTRO.ponteCambiato();
     }
     function avviaSottoIntro() {

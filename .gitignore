@@ -6,6 +6,8 @@ data/rete/
 data/rete-bici/
 # Estratti OSM e indirizzi grezzi: input dei prepara_*.py, non si versionano
 *.pbf
+# i glifi della 3D sono .pbf ma si versionano: il build li richiede
+!vendor/glifi/**/*.pbf
 civici_*.csv
 # Fonti grezze delle antenne (pagine, PDF, civici): si riscaricano con prepara_antenne.py --scarica
 fonti-antenne/
