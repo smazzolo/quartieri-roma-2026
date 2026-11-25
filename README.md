@@ -8,6 +8,14 @@ La mappa è online su [romaquartieri.it](https://romaquartieri.it/).
 
 ## Novità
 
+Con la lente Trasporti (in anteprima, non ancora online):
+
+- la lente Trasporti: bus, tram, metro, Cotral e treni dentro Roma, con gli orari programmati; per ogni linea il percorso nelle due direzioni, le fermate in ordine e le partenze del giorno, per ogni fermata le linee che passano, dove vanno e le prossime partenze, e la vista Copertura con la quota di residenti che ha un mezzo frequente vicino, area per area (vedi "Trasporti: rete e copertura")
+- la pagina `/trasporti`, con la classifica delle aree e il metodo, e nella scheda di ogni area la riga "Trasporti"
+- i mezzi dal vivo (bus e tram di Roma, dai feed GTFS-RT di Roma Servizi per la Mobilità) e, nel tabellone della fermata, gli arrivi reali abbinati alla loro corsa
+- "Fermate vicino a me": le fermate più vicine alla posizione, con le linee e i prossimi arrivi
+- l'aggiornamento notturno degli orari, pubblicato su GitHub Pages da questo repository
+
 Con la versione del 22 novembre 2026:
 
 - la 3D su una base vettoriale (OpenFreeMap): attorno all'area aperta la città vera, con strade, nomi ed edifici in rilievo, e gli edifici dell'area che salgono con lei
@@ -63,6 +71,7 @@ Scrive la cartella `dist/`:
 - `rete-bici/`: la rete per la bici, negli stessi riquadri (circa 19 MB; serve per il build di produzione)
 - `piste/ciclabili.json` e `piste/biciplan.json`: le piste e le corsie da disegnare (circa 90 KB) e il Biciplan con stato, GRAB e timeline, caricato solo quando si apre la lente Ciclabili
 - `ciclabili/index.html`: la pagina `/ciclabili` (come leggere i tre numeri, Biciplan, GRAB, timeline, fonti), con i km scritti a build da `data/ciclabili/biciplan.json`; l'elenco delle inaugurazioni compare solo se `data/ciclabili/inaugurazioni.json` ha `approvato: true`
+- `tpl/rete.json`, `tpl/manifest.json`, `tpl/linee/` e `tpl/indice.json`: linee e fermate della lente Trasporti, gli orari programmati (un file per linea, scaricato solo quando serve) e la copertura per area, caricati solo quando si apre la lente (o, l'indice, una scheda d'area); `trasporti/index.html`: la pagina `/trasporti` (vedi "Trasporti: rete e copertura")
 - `3d/`: MapLibre GL (con la sua licenza) e il modulo della vista 3D, scaricati solo al primo tocco su "3D"
 - `OFL.txt` e `leaflet-LICENSE.txt`: le licenze del font Montserrat e di Leaflet
 - `og.png`: l'immagine di anteprima per i social
@@ -139,7 +148,7 @@ pip install -r requirements-dev.txt
 python3 -m pytest -q
 ```
 
-I test unitari verificano il build: il meta noindex e l'header X-Robots-Tag in anteprima e in produzione, gli header di sicurezza, il fallimento del build di produzione senza `data/rete/`, la presenza dei file di licenza, le statistiche (nessuno script senza ID, gli attributi del tag, la CSP, il link solo col link pubblico) e l'accorpamento dei servizi doppi (`test_accorpamento.py`, sui casi trovati e sul `data/servizi/servizi.json` scritto). Il controllo sul bundle `check_zero_footprint.py` (termini vietati, eccezioni per gli omonimi, file di termini locale facoltativo) lo esegue il build sul file finale.
+I test unitari verificano il build: il meta noindex e l'header X-Robots-Tag in anteprima e in produzione, gli header di sicurezza, il fallimento del build di produzione senza `data/rete/`, la presenza dei file di licenza, le statistiche (nessuno script senza ID, gli attributi del tag, la CSP, il link solo col link pubblico) e l'accorpamento dei servizi doppi (`test_accorpamento.py`, sui casi trovati e sul `data/servizi/servizi.json` scritto). I dati dei trasporti hanno i loro test, tutti senza rete: `test_gtfs.py` (su un mini-feed finto), `test_ferrovie.py`, `test_indice_trasporti.py`, `test_aggiorna_trasporti.py` (anche la cartella pubblicata di notte: `rete.json`, indice e orari della stessa generazione) e `test_rete_sito.py` (i file della lente: fermate raggruppate, destinazioni, ferrovie, file per linea nel sito della stessa generazione, su una cartella finta e sui dati veri). `test_build.py` prova anche l'origine remota dei trasporti (`TPL_REMOTO`: indirizzi ammessi, CSP, sostituzione nel template). La lente nel browser e i mezzi dal vivo hanno anche prove end-to-end, che restano fuori dal repository pubblico. Il ponte ha i suoi test in Node: `cd api && node --test`. Il controllo sul bundle `check_zero_footprint.py` (termini vietati, eccezioni per gli omonimi, file di termini locale facoltativo) lo esegue il build sul file finale.
 
 ## Pubblicare
 
@@ -167,10 +176,10 @@ Lo script si carica `async` (un server lento non ferma la pagina né l'intro), r
 Gli eventi non portano mai testo scritto da chi visita né la sua posizione, solo valori da elenchi chiusi:
 
 - `municipio` (numero romano), `quartiere` (nome dell'area e municipio), `via` (nome dallo stradario), `servizio` (categoria);
-- `lente` (la lente scelta da chi visita, con `nome`: quartieri, 15 o ciclabili), `ciclabili-scheda` (una scheda aperta, con `gruppo`: fatta, in-corso, prevista, grab o osm), `ciclabili-ricerca` (un risultato scelto, con `tipo`: tratta, grab o via; mai il testo cercato), `ciclabili-timeline` (con `azione`: play o cursore);
+- `lente` (la lente scelta da chi visita, con `nome`: quartieri, 15, ciclabili o trasporti), `ciclabili-scheda` (una scheda aperta, con `gruppo`: fatta, in-corso, prevista, grab o osm), `ciclabili-ricerca` (un risultato scelto, con `tipo`: tratta, grab o via; mai il testo cercato), `ciclabili-timeline` (con `azione`: play o cursore); `trasporti-vista` (con `vista`: rete o copertura), `trasporti-scheda` (con `tipo`: fermata, linea, area, linea-da-fermata, da-area, mezzo o avvisi), `trasporti-vivo` (con `stato`: acceso o spento), `trasporti-ricerca` (con `tipo`: linea o fermata; mai il testo cercato);
 - `ricerca-vuota` (una ricerca senza risultati, senza il testo), `15-minuti` (la modalità accesa, con `modo`: piedi o bici), `15-minuti-modo` (il passaggio fra a piedi e in bici, con `modo`), `ciclabili` (le piste accese da chi visita), `vista` (3D o 2D, dal tasto);
 - `condividi` (cosa: area, via, 15-minuti, municipio, pagina), `dove-sono` (solo l'esito: ok, negato, errore), `intro` (completa o saltata);
-- `link-condiviso` (la pagina aperta da un link, solo il tipo: area, via, 15-minuti, municipio, 3d, presentazione, copertura, ciclabili, altro; un ricaricamento o avanti e indietro non contano).
+- `link-condiviso` (la pagina aperta da un link, solo il tipo: area, via, 15-minuti, municipio, 3d, presentazione, copertura, ciclabili, trasporti, altro; un ricaricamento o avanti e indietro non contano).
 
 Con Global Privacy Control acceso la pagina non manda nulla, come con Do Not Track.
 
@@ -183,6 +192,137 @@ Una pagina a parte, `antenne/`, mostra le pratiche per antenne di telefonia mobi
 I dati stanno in `data/antenne/` (`antenne.json` e `civici.json`, da `prepara_antenne.py`) e la pagina è `antenne.template.html`, autoportante come l'altra: il build la scrive in `dist/antenne/index.html` e copia accanto i due file di dati, che passano dal controllo zero-footprint e si caricano con `?v=<hash>`. I luoghi sensibili si leggono da `dist/servizi/servizi.json`. La pagina segue noindex e produzione come la mappa dei quartieri. La mappa dei quartieri non ha collegamenti alle antenne: la pagina si apre dal suo indirizzo, `/antenne/`.
 
 In `build.py`, `ANTENNE_NEL_RILASCIO = False` spegne tutto: niente pagina `dist/antenne/`. Anche senza i dati la build non si ferma: esce senza antenne e lo dice. Link condivisibili: `#sito=<id>`, `#punto=lat,lon`, con `&r=<metri>` se il raggio non è quello iniziale.
+
+## Trasporti: rete e copertura
+
+La lente Trasporti mostra la rete del trasporto pubblico dentro Roma con gli orari programmati, e quanto è servita ogni area; la pagina `/trasporti` dà la classifica e il metodo. Gli orari sono sempre quelli programmati dai feed, mai passaggi reali.
+
+- **Scheda della linea.** Sigla, nome, tipo e gestore; la direzione ("Verso <capolinea>"), il percorso se la direzione ha varianti, il giorno (8 date di servizio, da ieri a oggi+6, default oggi), il riassunto del giorno (corse, prima e ultima partenza, "ogni N min" per fascia), le fermate in ordine coi capolinea e la tabella delle partenze dal capolinea. Sulla mappa si accende il percorso scelto e il resto si attenua. I treni senza orari (FL, Leonardo Express) danno le stazioni e il link all'orario ufficiale.
+- **Orari scaduti.** Se oggi non è fra le date dei dati, gli orari si nascondono, restano rete e fermate e la lente dice "Orari non aggiornati dal ...". La data dei dati è sempre nella fonte.
+
+- **Rete.** Le linee per tipo: metro A, B e C coi loro colori, treni col colore della linea, tram arancio, bus grigi sottili, Cotral ocra, notturne sotto. Filtri per tipo (Metro, Tram, Bus con le notturne, Cotral, Treni) e ricerca di fermata (nome o numero di palina) o linea. Le stazioni di metro e treni compaiono da zoom 12, le altre fermate a pallino da zoom 15.
+- **Scheda della fermata.** Le linee che passano, col numero e dove vanno da lì, e sotto ogni linea e direzione le prossime partenze, con "Tutti gli orari" del giorno scelto. Le paline vicine con lo stesso nome sono una fermata sola (P.za Venezia: 6 paline, una scheda); le notturne stanno in una riga a parte, "Di notte", e i loro orari sono nella scheda della linea.
+- **Copertura.** L'interruttore "Rete | Copertura" colora le aree per quota di residenti con un mezzo frequente vicino (le classi della pagina `/trasporti`). Un tocco su un'area apre i suoi numeri, con "Linee e fermate qui" e "Scheda dell'area". Nel pannello c'è il numero di Roma, col link alla pagina.
+- **Scheda dell'area** (lente Quartieri): una riga "Trasporti: N% dei residenti ha un mezzo frequente vicino · K linee" che apre la lente in Copertura su quell'area.
+- **Telefono.** Il pannello è un foglio dal basso a tre gradini, come Ciclabili: chiuso (titolo, Rete | Copertura, filtri o legenda), aperto (tutto) e scheda (a metà schermo).
+- **Indirizzi.** `#trasporti`, `#trasporti=copertura`, `#trasporti=fermata:<palina>`, `#trasporti=linea:<id>`, `#trasporti=area:<codice>`; con i mezzi dal vivo accesi `#trasporti=vivo`, `#trasporti=linea:<id>&vivo`, `#trasporti=fermata:<palina>&vivo`. Un link rotto torna a `#trasporti` con un avviso.
+- **3D.** La lente esiste solo in 2D: aprendo la 3D si torna a Quartieri; un link `#trasporti` con la 3D aperta la chiude e apre la lente.
+
+- **Mezzi dal vivo.** Un interruttore nel pannello, spento all'apertura, mostra bus e tram dove sono, dai feed GTFS-RT di Roma Servizi per la Mobilità (posizioni, aggiornamenti delle corse, avvisi; metro, treni e Cotral non sono tracciati). Fra un aggiornamento e l'altro (circa 30 s) i mezzi scorrono lungo il tracciato della loro linea. Con una linea aperta restano solo i suoi mezzi, con il ritardo nell'elenco delle fermate; con una fermata aperta, accanto agli orari programmati compaiono gli arrivi reali; gli avvisi stanno nel pannello e nelle schede. Sotto l'interruttore c'è sempre l'avvertenza di Roma Servizi. Nel tabellone della fermata ogni arrivo si abbina alla sua corsa esatta (la partenza della corsa nel feed, `start_time`, è quella dei file della lente), e una corsa che secondo il feed ha già superato la fermata toglie la sua partenza anche senza un arrivo. Con un link che accende i mezzi (`&vivo`) la prima richiesta parte insieme alla rete, non dopo.
+- **Fermate vicino a me.** Il tasto sotto la ricerca (e "Dove sono" con la lente aperta) apre "Vicino a te": le fermate più vicine alla posizione, fino a 5 entro 800 m in linea d'aria, con le linee e, con i mezzi accesi, i prossimi tre arrivi dal vivo. Un tocco apre la fermata, "‹ Vicino a te" torna all'elenco. La posizione resta nel browser (al ponte vanno solo le paline) e la scheda non va nell'indirizzo.
+- **Il ponte.** I feed non hanno CORS: li legge la funzione Vercel `api/vivo.js` sullo stesso dominio, senza dipendenze, con una copia di 20 s, e manda JSON già filtrato (`/api/vivo?v=mezzi`, `v=fermata&p=<paline>`, `v=avvisi`). Contratto, errori e prove in `api/README.md`. Il build copia in `dist/api/` solo `vivo.js`; `VIVO_NEL_SITO = False` in `build.py` (o `MAPPA_VIVO=0` per un build solo) lo spegne, e la lente nasconde l'interruttore. In locale: `node api/serve_locale.mjs dist 8787` serve il sito con il ponte (`VIVO_FIXTURE=1` per i feed registrati).
+
+Il servizio promesso contro servizio passato per quartiere resta fuori: chiede di registrare i feed tutto il giorno.
+
+> **Prima di pubblicare.** Restano da decidere al titolare del progetto:
+>
+> - **Cotral.** Il titolare non dichiara nessuna licenza né una condizione di riuso (né sulla sua pagina open data né sul National Access Point, dove si legge "No licence - No contract"). Senza una conferma scritta si può pubblicare senza Cotral (vedi "Scegliere i feed").
+> - **Roma.** La licenza del GTFS è ambigua: CC BY-SA senza versione sul dataset, CC BY 4.0 come regola generale del portale, "licenza sconosciuta" sulla risorsa. La trattiamo come CC BY-SA 4.0: i file derivati di `data/tpl/` escono con la stessa licenza.
+> - **Il file dell'indice.** `data/tpl/indice.json` deriva da dati trattati come CC BY-SA 4.0 e da un feed senza licenza dichiarata, più OpenStreetMap (ODbL) e GHS-POP (CC BY 4.0): la sua licenza è da decidere.
+> - **Feed dal vivo di Roma.** La pagina open data di Roma Servizi per la Mobilità non dichiara una licenza per i feed GTFS-RT; li trattiamo come il GTFS statico (CC BY-SA 4.0, con attribuzione). La lente non li conserva: li mostra e basta.
+> - **L'avvertenza di Roma Servizi per la Mobilità.** I suoi dati servono "esclusivamente a titolo di supporto al viaggio" e rappresentati "in forma aggregata e rielaborata" potrebbero risultare fuorvianti. La vista Copertura e la pagina `/trasporti` sono un'aggregazione: la pagina riporta l'avvertenza in testata, e un interruttore spegne pagina, Copertura e riga nella scheda (vedi "La pagina /trasporti").
+
+### Fonti e feed
+
+Tre feed GTFS e una fonte da OpenStreetMap. I nomi dei feed sono quelli di `--feed`.
+
+- `roma`: GTFS statico di Roma Servizi per la Mobilità / Roma Capitale (autobus, tram e metro; operatori Atac, Troiani, ATR Mobility, BIS e Tuscia), da `https://romamobilita.it/sites/default/files/rome_static_gtfs.zip` ([dataset](https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000)). Attribuzione: "Roma Servizi per la Mobilità / Roma Capitale, GTFS, CC BY-SA 4.0".
+- `cotral`: autobus Cotral, solo il tratto dentro Roma Capitale (`http://travel.mob.cotralspa.it:7777/GTFS/GTFS_COTRAL.zip`; [pagina](https://cotralspa.it/open-data/)). Licenza non dichiarata dal titolare.
+- `cotral-ferro`: Metromare e Roma-Viterbo, dal GTFS ferroviario di Cotral (`http://travel.mob.cotralspa.it:7777/GTFS/GTFS_FERRO.zip`). Stessa condizione.
+- Ferrovie da OpenStreetMap (`data/tpl/ferrovie.json`, ODbL): FL1-FL8, Leonardo Express e Termini-Centocelle (oggi sospesa), con tracciato dentro Roma, stazioni e il rimando all'orario ufficiale. Metromare e Roma-Viterbo ci sono anche qui: se c'è il feed `cotral-ferro` prestano solo colore e pagina ufficiale.
+
+I file di Cotral si scaricano solo in http (il server non ha un certificato valido). Nelle pagine pubbliche si linka la sua pagina https, mai il file.
+
+Al 22 novembre 2026 (feed di Roma del 19/11, Cotral del 18/11 e dell'08/11) la lente ha 676 linee e 5.748 fermate raggruppate (8.927 paline del feed e le stazioni dei treni senza orari); `ferrovie.json` ha 12 linee e 85 stazioni, dall'estratto OpenStreetMap del 2 novembre 2026.
+
+### Cosa arriva al sito
+
+`data/tpl/` è la fonte. Il formato è `data/tpl/FORMATO.md` (formato 2; quello che esce sul sito è in fondo, "Sul sito"). Il build scrive in `dist/tpl/`, tutti della stessa generazione (`gen`):
+
+- `tpl/rete.json` (formato 3, circa 1,8 MB, 0,44 MB compressi, caricato all'apertura della lente): le linee con tipo, sigla, capolinea, gestore, feed, colore e tracciato, e le fermate raggruppate con le linee che ci passano e dove vanno da lì. Lo scrive `prepara_rete_sito()` di `build.py`;
+- `tpl/manifest.json` e `tpl/linee/<id>.json`: gli orari programmati, un file per linea (669 file, 5,7 MB in tutto, circa 950 KB compressi). La lente ne scarica uno solo quando apre una linea, e per una fermata quelli delle sue linee;
+- `tpl/indice.json`: la copertura per area (formato 3), per la vista Copertura, la riga nella scheda dell'area e la pagina.
+
+Il build controlla che manifest, `rete.json` e ogni file di linea abbiano lo stesso `gen`. Se un file di linea manca o è di un'altra generazione (per esempio un giro di `prepara_gtfs.py` lasciato a metà), il build non si ferma: esce con rete e fermate ma senza orari (niente `manifest.json` né `linee/` in `dist/tpl/`), lo scrive con un `ATTENZIONE` e la lente va avanti senza orari. Si rifanno i dati e si ricostruisce. Dati della generazione giusta ma non validi, invece, fermano il build.
+
+### Cosa legge la lente
+
+La lente legge la copia nel sito (`dist/tpl/`), aggiornata a ogni build. Gli orari reggono 8 date, da ieri a oggi+6: senza un aggiornamento la copia nel sito vale 6 giorni, poi la lente nasconde gli orari e dice da quando non sono aggiornati.
+
+Per non dipendere da un build al giorno c'è l'origine remota: la cartella `tpl/` che il workflow notturno pubblica su GitHub Pages (vedi "Aggiornamento notturno"). In `build.py`, `TPL_REMOTO` (o la variabile d'ambiente `MAPPA_TPL_REMOTO`, che vale di più) è il suo indirizzo, per esempio `https://urbe-hub.github.io/quartieri-roma-2026/tpl/`. Vuota, come oggi, la lente legge solo la copia nel sito. Accesa:
+
+- il build mette l'indirizzo nella pagina e aggiunge la sua origine a `connect-src` della CSP (spenta, la CSP resta quella di sempre). Solo `https`; `http://localhost` e `http://127.0.0.1` per le prove, mai in produzione;
+- la lente chiede prima il `manifest.json` remoto. Lo usa se risponde entro 4 secondi, è del formato atteso e non è più vecchio della copia nel sito: allora prende da lì anche `rete.json` e i file di linea. Altrimenti, il ripiego: la copia nel sito. Mai file delle due origini insieme.
+
+```bash
+MAPPA_TPL_REMOTO=https://urbe-hub.github.io/quartieri-roma-2026/tpl/ python3 build.py --produzione
+```
+
+### Rigenerare i dati a mano
+
+Le fermate, le linee e gli orari si rifanno con:
+
+```bash
+python3 prepara_gtfs.py <cartella-grezzi> [--feed roma,cotral,cotral-ferro] [--scarica] [--data AAAA-MM-GG] [--out <cartella>]
+```
+
+La cartella dei grezzi ha una sottocartella per feed (`roma/`, `cotral/`, `cotral-ferro/`) con lo zip, letto in streaming; con `--scarica` lo zip si scarica dall'indirizzo ufficiale. Scrive `manifest.json`, `linee.json`, `fermate.json` e `linee/` in `data/tpl/` (o in `--out`): prima in una cartella di appoggio, e solo se le verifiche passano sostituisce i file di prima. Usa solo la libreria standard; i grezzi non stanno nel repository. Codici d'uscita: 0 tutto bene, 3 file scritti ma con un feed saltato, 1 niente scritto.
+
+Le ferrovie si rifanno dall'estratto OpenStreetMap, con pyosmium in un ambiente virtuale:
+
+```bash
+python3 -m venv <ambiente> && <ambiente>/bin/pip install osmium
+<ambiente>/bin/python prepara_ferrovie.py centro-latest.osm.pbf
+```
+
+L'indice per area si rifà dai dati di `data/tpl/`:
+
+```bash
+python3 prepara_indice_trasporti.py [--tpl <cartella>] [--out <file>] [--parziale]
+```
+
+Scrive `data/tpl/indice.json`; legge anche `data/copertura/copertura.json` (esagoni e abitanti), `data/quartieri-2026.simplified.geojson` e `data/copertura/classifica-giudizi.json`. Prima di calcolare controlla che i dati siano completi nel giorno misurato; se non lo sono esce con codice 2 e lascia l'`indice.json` di prima. Il build si ferma se `rif`, `generato` o `gen` dell'indice non sono quelli del manifest: l'indice va rifatto ogni volta che cambiano i dati di `data/tpl/`.
+
+Per rifare tutto in un colpo:
+
+```bash
+python3 aggiorna_trasporti.py --grezzi <cartella> --scarica --aggiorna-copia
+```
+
+Scarica i feed, lancia `prepara_gtfs.py` per la data di oggi a Roma, fa i suoi controlli, rigenera l'indice e `rete.json`, e con `--aggiorna-copia` aggiorna `data/tpl/` (dati e indice; `rete.json` lo scrive il build): o tutto, o niente. Con `--out <cartella>` scrive anche la cartella da pubblicare, la stessa del workflow notturno. Poi `python3 build.py`.
+
+### Verifiche bloccanti
+
+`prepara_gtfs.py` scrive solo se il confronto con il feed grezzo torna (ogni passaggio del feed nei file, minuto per minuto), se le corse di ogni data tornano tutte e se ogni file sta sotto i 2 MB; per Cotral, nessuna fermata fuori dal confine di Roma. Un feed che non è `roma` e non passa si salta per intero (`manifest.saltati`, codice 3); se è `roma`, lo script si ferma. `prepara_indice_trasporti.py` ha le sue verifiche, e `build.py` controlla generazione, versioni, id, colori, tracciati e indirizzi di ogni file prima di scrivere `tpl/rete.json`, riscrive campo per campo il manifest e ogni file di linea, e fa passare tutto dal controllo `check_zero_footprint.py`.
+
+### Scegliere i feed
+
+Chi non vuole pubblicare dati di Cotral genera senza:
+
+```bash
+python3 aggiorna_trasporti.py --grezzi <cartella> --feed roma --aggiorna-copia
+```
+
+L'indice si rifà sugli stessi feed, quindi la quota di Roma cambia. Senza Cotral mancano gli autobus Cotral; Metromare e Roma-Viterbo tornano da `ferrovie.json`, coi soli tracciati e stazioni. La fonte e la licenza mostrate nella lente e nella pagina sono quelle dei feed presenti.
+
+### Aggiornamento notturno
+
+Il workflow `.github/workflows/aggiorna-trasporti.yml` (alla radice del repo pubblico) gira ogni notte alle 4:23 di Roma: scarica i feed, lancia `aggiorna_trasporti.py`, che rigenera dati, indice e `rete.json`, e pubblica su GitHub Pages la cartella `tpl/` (`manifest.json`, `rete.json`, `indice.json`, `linee/`, più `linee.json`, `fermate.json` e `ferrovie.json` per il confronto della notte dopo). Si pubblica solo se tutte le verifiche passano: quelle di `prepara_gtfs.py` e dell'indice, il confronto con la generazione pubblicata (linee, fermate e corse che non crollano) e la stessa generazione (`gen` e `rif`) in tutti i file. Se qualcosa non torna, compreso un indice che non si può calcolare perché un feed è saltato, non pubblica niente: resta online la generazione di ieri e si apre una issue con il riepilogo, che dice anche fino a quando valgono gli orari rimasti online. Una pubblicazione con un avviso (un feed rimasto fuori, corse non confrontabili) apre una issue di avviso. Da Actions > aggiorna-trasporti > Run workflow si rilancia a mano, scegliendo i feed o saltando il confronto dopo aver controllato un cambio vero. Il workflow non pubblica il sito, non fa commit e non usa segreti. Nel repository privato è inerte (GitHub legge solo la `.github/` della radice).
+
+Alla pubblicazione, due passi del titolare, in quest'ordine:
+
+1. attivare GitHub Pages sul repo pubblico, con sorgente "GitHub Actions" (Settings > Pages), e lanciare una volta il workflow a mano; controllare che `https://<utente>.github.io/<repo>/tpl/manifest.json` risponda;
+2. accendere `TPL_REMOTO` in `build.py` con quell'indirizzo (o passarlo con `MAPPA_TPL_REMOTO`), ricostruire e pubblicare il sito.
+
+Finché non sono fatti, la lente legge solo la copia nel sito: regge 6 giorni dal giorno dei dati, poi nasconde gli orari finché non si rifanno i dati e il build.
+
+### La pagina /trasporti
+
+La pagina `/trasporti` (`trasporti.template.html`, in `dist/trasporti/index.html`) dice quanti residenti hanno un mezzo frequente vicino, area per area: numero di Roma, mappetta in SVG, due liste (le aree meno servite e quelle al limite), le aree non misurate, metodo e limiti. Tutti i numeri vengono da `data/tpl/indice.json` (formato 3), letto e validato a build.
+
+La misura: un esagono abitato (gli stessi della pagina dei 15 minuti) è servito se il punto dove abita la sua gente sta entro 400 metri in linea d'aria da una fermata di superficie con almeno 6 passaggi all'ora fra le 7 e le 10, o entro 800 metri da una stazione di metro o di treno con la stessa frequenza in un verso. Un'area è "non misurata" se almeno il 10% dei suoi residenti abita entro 800 metri da una stazione di una linea senza orari (le FL e il Leonardo Express) e meno del 90% dei residenti è servito.
+
+L'interruttore: la costante `INDICE_TRASPORTI_NEL_RILASCIO` di `build.py`, o la variabile d'ambiente `MAPPA_INDICE_TRASPORTI` (`1` acceso, `0` spento), che vale di più. Spento, il build non scrive né la pagina né `tpl/indice.json`: la lente resta con la sola Rete, senza il tasto Copertura e senza la riga nella scheda dell'area.
 
 ## Dati e rigenerazione
 
@@ -306,6 +446,11 @@ prepara_servizi_15_minuti.py     case della comunità e pronto soccorso
 prepara_rete_pedonale.py         rete pedonale da OpenStreetMap
 prepara_rete_bici.py             rete per la bici e piste ciclabili da OpenStreetMap
 prepara_trasporti.py             stazioni della metro, fermate del tram e stazioni dei treni da OpenStreetMap
+prepara_gtfs.py                  linee, fermate e orari dai GTFS di Roma e Cotral (data/tpl/)
+prepara_ferrovie.py              ferrovie e stazioni dentro Roma da OpenStreetMap (data/tpl/ferrovie.json)
+prepara_indice_trasporti.py      copertura dei trasporti per area (data/tpl/indice.json)
+aggiorna_trasporti.py            rifà dati e indice dei trasporti in un colpo (anche il workflow notturno)
+trasporti.template.html          la pagina /trasporti
 prepara_copertura_15_minuti.py   copertura dei 15 minuti a esagoni (spenta in questo rilascio)
 prepara_municipi_in_cifre.py     spesa per abitante e progetti PNRR e Giubileo 2025 per municipio
 ```

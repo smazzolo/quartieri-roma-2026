@@ -1,0 +1,176 @@
+# Aggiornamento notturno dei dati della lente Trasporti.
+#
+# Ogni notte scarica i feed GTFS ufficiali, rigenera i dati con aggiorna_trasporti.py e, se tutti i
+# controlli passano, li pubblica su GitHub Pages sotto tpl/: quello che legge la lente (manifest.json,
+# rete.json, indice.json, linee/<id>.json, tutti della stessa generazione) piu' linee.json,
+# fermate.json e ferrovie.json (il confronto della notte dopo). E' l'origine remota della lente
+# (TPL_REMOTO in build.py, vedi il README): la lente la legge se e' piu' fresca della copia nel sito.
+# Non pubblica il sito, non fa commit, non usa segreti: solo il token del workflow, con i permessi
+# minimi per ogni job. Vive alla radice del repo pubblico (.github/workflows/), che contiene
+# build.py, gli script e data/ (servono all'indice e a rete.json).
+#
+# L'indice per quartiere si rigenera ogni notte coi dati nuovi; se non si puo' (dati incompleti, un
+# feed saltato) uscirebbe falsato: allora non si pubblica niente, resta online la generazione di
+# prima e si apre la issue.
+#
+# Codici di aggiorna_trasporti.py: 0 pubblicabile; 3 pubblicabile con un avviso sui feed (si pubblica e
+# si apre una issue di avviso); 1 o qualunque altro: non pubblicabile (non si pubblica, resta online la
+# generazione di prima, si apre una issue). Una sola issue aperta per tipo: le notti dopo si aggiunge un
+# commento; quando torna tutto a posto si chiude.
+#
+# Avvio a mano (Actions > aggiorna-trasporti > Run workflow): si possono scegliere i feed e saltare il
+# confronto con la generazione pubblicata, dopo aver controllato a mano un cambio vero nei dati.
+# Feed della corsa notturna: la variabile del repository TPL_FEED (per esempio "roma" per pubblicare
+# senza Cotral); se non c'e', tutti e tre.
+
+name: aggiorna-trasporti
+
+on:
+  schedule:
+    # 04:23 ora di Roma, con l'ora solare e con l'ora legale. Dopo la mezzanotte di Roma (la data di
+    # riferimento e' gia' quella del giorno nuovo), dopo la pubblicazione serale del feed di Roma (ultima
+    # modifica vista: 20:44), fuori dall'ora che salta o si ripete al cambio d'ora (2-3) e lontano
+    # dall'inizio dell'ora, quando GitHub ritarda o salta le corse programmate.
+    - cron: '23 4 * * *'
+      timezone: 'Europe/Rome'
+  workflow_dispatch:
+    inputs:
+      feed:
+        description: 'Feed da generare, separati da virgola (vuoto: la variabile TPL_FEED, o tutti)'
+        required: false
+        default: ''
+        type: string
+      senza_confronto:
+        description: 'Salta il confronto con la generazione pubblicata'
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  genera:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      codice: ${{ steps.aggiorna.outputs.codice }}
+      riepilogo: ${{ steps.aggiorna.outputs.riepilogo }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Indirizzo di Pages
+        id: pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - name: Scarica i feed, genera e controlla
+        id: aggiorna
+        env:
+          FEED: ${{ inputs.feed || vars.TPL_FEED || 'roma,cotral,cotral-ferro' }}
+          SENZA_CONFRONTO: ${{ inputs.senza_confronto && 'si' || 'no' }}
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          set +e
+          args=(--scarica --grezzi "$RUNNER_TEMP/grezzi" --out "$RUNNER_TEMP/pagina/tpl" --feed "$FEED"
+                --precedente "$BASE_URL/tpl/" --riepilogo "$RUNNER_TEMP/riepilogo.md")
+          if [ "$SENZA_CONFRONTO" = si ]; then args+=(--senza-confronto); fi
+          # data dell'ultimo commit sul ramo predefinito: lo script avvisa quando si avvicinano i 60 giorni
+          # senza attivita' dopo i quali GitHub spegne le corse programmate di un repository pubblico
+          if ultimo="$(git log -1 --format=%cs 2>/dev/null)" && [ -n "$ultimo" ]; then args+=(--ultimo-commit "$ultimo"); fi
+          python3 -I aggiorna_trasporti.py "${args[@]}"
+          codice=$?
+          set -e
+          if [ ! -s "$RUNNER_TEMP/riepilogo.md" ]; then
+            printf 'aggiorna_trasporti.py e'"'"' uscito con codice %s senza riepilogo: vedi il log della corsa.\n' "$codice" > "$RUNNER_TEMP/riepilogo.md"
+          fi
+          echo "codice=$codice" >> "$GITHUB_OUTPUT"
+          fine="FINE_RIEPILOGO_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          # al massimo 60.000 byte (una issue ne tiene 65.536), tagliati su un carattere intero
+          taglia='import sys; b = open(sys.argv[1], "rb").read(); t = b[:60000].decode("utf-8", "ignore"); sys.stdout.write(t + ("\n\n(riepilogo tagliato: il resto nel log della corsa)\n" if len(b) > 60000 else ""))'
+          { echo "riepilogo<<$fine"; python3 -I -c "$taglia" "$RUNNER_TEMP/riepilogo.md"; echo; echo "$fine"; } >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/riepilogo.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Prepara la pubblicazione
+        if: steps.aggiorna.outputs.codice == '0' || steps.aggiorna.outputs.codice == '3'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/pagina
+
+  pubblica:
+    needs: genera
+    if: needs.genera.outputs.codice == '0' || needs.genera.outputs.codice == '3'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Pubblica su Pages
+        id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  segnala:
+    needs: [genera, pubblica]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      CODICE: ${{ needs.genera.outputs.codice }}
+      ESITO_GENERA: ${{ needs.genera.result }}
+      ESITO_PUBBLICA: ${{ needs.pubblica.result }}
+      RIEPILOGO: ${{ needs.genera.outputs.riepilogo }}
+      CORSA: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Apri, aggiorna o chiudi le issue
+        run: |
+          set -euo pipefail
+          errore="Trasporti: aggiornamento notturno non pubblicato"
+          avviso="Trasporti: dati pubblicati con un avviso sui feed"
+          numero() {
+            gh issue list --state open --limit 200 --json number,title \
+              --jq ".[] | select(.title == \"$1\") | .number" | head -n 1
+          }
+          apri_o_aggiorna() {
+            local n
+            n="$(numero "$1")"
+            if [ -n "$n" ]; then gh issue comment "$n" --body "$2"; else gh issue create --title "$1" --body "$2"; fi
+          }
+          chiudi() {
+            local n
+            n="$(numero "$1")"
+            if [ -n "$n" ]; then gh issue close "$n" --comment "$2"; fi
+          }
+          testo="$RIEPILOGO"
+          if [ -z "$testo" ]; then
+            testo="Nessun riepilogo: la generazione si è fermata prima (esito del job: $ESITO_GENERA)."
+          fi
+          corpo="$(printf '%s\n\nCorsa: %s\n' "$testo" "$CORSA")"
+          if [ "$ESITO_PUBBLICA" = success ]; then
+            chiudi "$errore" "Dati di nuovo pubblicati: $CORSA"
+            if [ "$CODICE" = 3 ]; then
+              apri_o_aggiorna "$avviso" "$corpo"
+            else
+              chiudi "$avviso" "Tutti i feed di nuovo a posto: $CORSA"
+            fi
+          else
+            if [ "$CODICE" = 0 ] || [ "$CODICE" = 3 ]; then
+              corpo="$(printf 'I dati erano pubblicabili, ma la pubblicazione su Pages non e'"'"' riuscita (esito: %s).\n\n%s' "$ESITO_PUBBLICA" "$corpo")"
+            fi
+            apri_o_aggiorna "$errore" "$corpo"
+          fi

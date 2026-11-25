@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="@@SU_CENTO@@ @@ABITANO@@ vicino a una fermata dove @@DOVE_PASSA@@ fra le @@ORA_DA@@ e le @@ORA_A@@. È un'analisi indipendente di Urbe Hub su @@SU_DATI@@.">
+<meta name="theme-color" content="#8E001C">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="it_IT">
+<meta property="og:site_name" content="Quartieri di Roma 2026">
+<meta property="og:title" content="Chi ha un mezzo vicino?">
+<meta property="og:description" content="@@SU_CENTO@@ @@ABITANO@@ vicino a una fermata dove @@DOVE_PASSA@@ fra le @@ORA_DA@@ e le @@ORA_A@@. È un'analisi indipendente di Urbe Hub su @@SU_DATI@@.">
+<meta property="og:url" content="https://romaquartieri.it/trasporti">
+<meta property="og:image" content="@@OG_IMMAGINE@@">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Quartieri di Roma 2026. © OpenStreetMap contributors">
+<link rel="canonical" href="https://romaquartieri.it/trasporti">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%238E001C'/%3E%3Cpath d='M32 10 52 22v20L32 54 12 42V22z' fill='none' stroke='%23C9A24A' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M12 22 32 34 52 22M32 34v20' fill='none' stroke='%23C9A24A' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
+<title>Chi ha un mezzo vicino? Trasporti a Roma</title>
+<script>
+  /*<<TRACCIA_JS>>*/
+</script>
+<!--<<STATISTICHE_TAG>>-->
+<style>
+/*<<FONTS_CSS>>*/
+</style>
+<style>
+  /* Stessa palette e stessi pezzi di quindici-minuti.template.html: amaranto e oro, neutri tinti. */
+  :root {
+    --amaranto: #8E001C;
+    --amaranto-scuro: #720017;
+    --oro: #C9A24A;
+    --ink: oklch(0.24 0.012 25);
+    --ink-soft: oklch(0.34 0.012 28);
+    --muted: oklch(0.46 0.012 30);
+    --line: oklch(0.90 0.006 30);
+    --line-soft: oklch(0.945 0.004 40);
+    --panel: oklch(0.995 0.0015 60);
+    --bg: oklch(0.975 0.004 50);
+    --bg-sink: oklch(0.955 0.005 45);
+    --amaranto-wash: oklch(0.37 0.19 20 / 0.08);
+    --shadow: 0 6px 22px oklch(0.24 0.03 25 / 0.14);
+    --radius: 12px;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --font: "Montserrat", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    /* Quota di residenti con un mezzo frequente vicino: una tinta sola, dall'amaranto scuro (tutti)
+       al chiaro (meno della meta'). Scala controllata: luminosita' crescente, passi visibili, il
+       chiaro si stacca dal fondo (2:1). Neutro per le aree fuori dal confronto, righe per le non misurate. */
+    --tp-c0: #77001E;
+    --tp-c1: #9F1C33;
+    --tp-c2: #BE4954;
+    --tp-c3: #D0787B;
+    --tp-c4: #DEA7A8;
+    --tp-fx: #E3E0DD;
+    --tp-nm-fondo: #F3F1EF;
+    --tp-nm-riga: #8C8580;
+    --gutter: 16px;
+  }
+  * { box-sizing: border-box; }
+  :focus-visible { outline: 2px solid var(--amaranto); outline-offset: 2px; border-radius: 4px; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; font-family: var(--font); color: var(--ink); background: var(--bg);
+    -webkit-font-smoothing: antialiased; line-height: 1.55; font-size: 16px;
+  }
+  a { color: var(--amaranto); text-underline-offset: 2px; }
+  a:hover { color: var(--amaranto-scuro); }
+  h1, h2, h3 { text-wrap: balance; }
+  p, li, td, th { text-wrap: pretty; }
+
+  /* ---------- Barra in alto: torna alla mappa ---------- */
+  .barra {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 0 var(--gutter); min-height: 52px; background: var(--panel);
+  }
+  .barra .marchio {
+    color: var(--ink); text-decoration: none; font-weight: 800; letter-spacing: -0.015em;
+    font-size: clamp(14px, 4.2vw, 18px); line-height: 1.1; min-height: 44px; display: flex; align-items: center;
+  }
+  .barra .marchio span { color: var(--amaranto); }
+  .barra .torna {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px;
+    border: 1px solid var(--line); border-radius: 999px; text-decoration: none;
+    font-size: 14px; font-weight: 700; color: var(--ink-soft); flex: 0 0 auto;
+  }
+  .barra .torna:hover { border-color: var(--amaranto); color: var(--amaranto); background: var(--amaranto-wash); }
+  .barra .torna svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .riga-amaranto { height: 3px; background: var(--amaranto); }
+
+  .contenitore { max-width: 1240px; margin: 0 auto; padding: 0 var(--gutter); }
+
+  /* ---------- Testata e numero ---------- */
+  .testata { padding: 28px 0 8px; max-width: 760px; }
+  /* "Chi ha un mezzo vicino?" (23 caratteri) su una riga anche a 320 px */
+  .testata h1 {
+    margin: 0; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1;
+    font-size: clamp(19px, calc((100vw - 32px) / 13.6), 46px);
+  }
+  .misura { margin: 10px 0 0; font-size: 17px; font-weight: 600; line-height: 1.45; color: var(--ink-soft); }
+  .chi { margin: 10px 0 0; color: var(--muted); font-size: 15px; font-weight: 500; line-height: 1.45; }
+  .chi.avvertenza { margin-top: 6px; }
+  .numero { margin: 30px 0 0; }
+  .numero span { display: block; color: var(--amaranto); letter-spacing: -0.02em; line-height: 1.15; }
+  .numero .n-grande { font-weight: 800; font-size: clamp(19px, calc((100vw - 32px) / 14.6), 44px); }
+  .numero .n-medio { font-weight: 700; font-size: clamp(16px, calc((100vw - 32px) / 17), 30px); color: var(--amaranto-scuro); margin-top: 4px; }
+  .n-sotto { margin: 14px 0 0; font-size: 16px; line-height: 1.5; color: var(--ink-soft); }
+  .riquadro {
+    margin: 22px 0 0; padding: 16px 18px; border-radius: var(--radius); background: var(--bg-sink);
+    border: 0; font-size: 16px; line-height: 1.5; font-weight: 500;
+  }
+  .lento { margin: 14px 0 0; font-size: 15px; color: var(--muted); }
+  .cta {
+    display: flex; align-items: center; justify-content: center; gap: 8px; margin: 20px 0 0; min-height: 52px;
+    padding: 0 20px; border-radius: 999px; background: var(--amaranto); color: #fff; font-weight: 700;
+    font-size: 16px; text-decoration: none; text-align: center;
+  }
+  .cta:hover { background: var(--amaranto-scuro); color: #fff; }
+  .cta svg { width: 18px; height: 18px; flex: 0 0 auto; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  @media (max-width: 359px) { .cta { font-size: 15px; padding: 0 12px; gap: 6px; } .cta svg { width: 16px; height: 16px; } }
+  @media (min-width: 560px) { .cta { display: inline-flex; } }
+
+  /* ---------- Mappetta e liste ---------- */
+  .corpo { margin-top: 32px; }
+  .mappa-blocco { position: relative; }
+  .mappa-box { position: relative; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); background: var(--panel); }
+  #tp-svg { display: block; width: 100%; height: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  #tp-aree path { stroke: var(--panel); stroke-width: 0.6px; vector-effect: non-scaling-stroke; cursor: pointer; }
+  #tp-aree .c0 { fill: var(--tp-c0); }
+  #tp-aree .c1 { fill: var(--tp-c1); }
+  #tp-aree .c2 { fill: var(--tp-c2); }
+  #tp-aree .c3 { fill: var(--tp-c3); }
+  #tp-aree .c4 { fill: var(--tp-c4); }
+  #tp-aree .fx { fill: var(--tp-fx); }
+  #tp-aree .nm { fill: url(#tp-righe); }
+  #tp-svg .nm-fondo { fill: var(--tp-nm-fondo); }
+  #tp-svg .nm-riga { stroke: var(--tp-nm-riga); stroke-width: 2.4; }
+  #tp-municipi { fill: none; stroke: var(--ink); stroke-opacity: 0.55; stroke-width: 1.1px; vector-effect: non-scaling-stroke; stroke-linejoin: round; pointer-events: none; }
+  #tp-num text {
+    font: 800 24px var(--font); fill: var(--ink); text-anchor: middle; dominant-baseline: central; pointer-events: none;
+    paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; opacity: 0.85;
+  }
+  #tp-sel { fill: none; stroke: var(--ink); stroke-width: 2.6px; vector-effect: non-scaling-stroke; stroke-linejoin: round; pointer-events: none; }
+  #tp-sel.hover { stroke-width: 2px; }
+
+  /* Il dato dell'area toccata o sotto il mouse: alto fisso, cosi' la pagina non salta. */
+  .tp-dato-area {
+    margin: 10px 0 0; padding: 12px 14px; min-height: 124px; border-radius: var(--radius); background: var(--panel);
+    border: 1px solid var(--line); font-size: 15px; line-height: 1.4;
+  }
+  .tp-dato-area .vuoto { margin: 0; color: var(--muted); }
+  .tp-dato-area .nome { margin: 0; font-weight: 800; font-size: 16px; overflow-wrap: anywhere; }
+  .tp-dato-area .dato { margin: 2px 0 0; font-weight: 600; color: var(--ink-soft); }
+  .tp-dato-area .sotto { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+  .tp-dato-area a { display: inline-block; margin-top: 2px; padding: 8px 0; font-weight: 700; font-size: 15px; }
+
+  .legenda { margin: 12px 0 0; }
+  .legenda .leg-t { display: block; font-size: 13px; font-weight: 700; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.05em; }
+  .legenda ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+  .legenda li { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
+  .legenda i { width: 18px; height: 14px; flex: 0 0 auto; border-radius: 3px; }
+  .legenda .c0 { background: var(--tp-c0); }
+  .legenda .c1 { background: var(--tp-c1); }
+  .legenda .c2 { background: var(--tp-c2); }
+  .legenda .c3 { background: var(--tp-c3); }
+  .legenda .c4 { background: var(--tp-c4); }
+  .legenda .fx { background: var(--tp-fx); box-shadow: inset 0 0 0 1px var(--line); }
+  .legenda .nm { background: repeating-linear-gradient(45deg, var(--tp-nm-fondo) 0 3px, var(--tp-nm-riga) 3px 5px); }
+
+  .tabella-aree { margin: 4px 0 0; }
+  .tabella-aree table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .tabella-aree caption { text-align: left; font-size: 14px; color: var(--muted); padding: 0 0 6px; }
+  .tabella-aree th, .tabella-aree td { text-align: left; padding: 9px 12px; font-size: 15px; line-height: 1.35; vertical-align: top; }
+  .tabella-aree thead th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-soft); background: var(--bg-sink); }
+  .tabella-aree tbody tr + tr > * { border-top: 1px solid var(--line-soft); }
+  .tabella-aree th[scope="row"] { font-weight: 700; overflow-wrap: anywhere; }
+  .tabella-aree th[scope="row"] a { display: inline-block; padding: 4px 0; }
+  .tabella-aree .n { font-weight: 800; color: var(--amaranto); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+  .tabella-aree thead th:last-child { text-align: right; }
+  .attribuzione { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+
+  .classifica { margin-top: 36px; }
+  .classifica h2, .metodo h2 {
+    margin: 0; font-weight: 800; letter-spacing: -0.015em; line-height: 1.2;
+    font-size: clamp(15px, calc((100vw - 32px) / 18.5), 23px);
+  }
+  .classifica .intro { margin: 0 0 22px; font-size: 16px; line-height: 1.5; }
+  .classifica h2 + .spiega { margin-top: 6px; }
+  .classifica .seconda { margin-top: 30px; }
+  .classifica .al-limite { margin: 22px 0 0; font-size: 15px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-soft); }
+  .cl-lista.piccola .cl-riga { min-height: 48px; padding-top: 8px; padding-bottom: 8px; }
+  .cl-lista.piccola .cl-nome, .cl-lista.piccola .cl-n { font-size: 15px; }
+  .spiega { margin: 6px 0 0; font-size: 14px; color: var(--muted); line-height: 1.45; }
+  .cl-lista { list-style: none; margin: 12px 0 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+  .cl-lista li + li { border-top: 1px solid var(--line-soft); }
+  .cl-riga {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto 18px; column-gap: 12px; row-gap: 2px;
+    grid-template-areas: "nome n freccia" "manca manca freccia" "nota nota freccia";
+    align-items: center; min-height: 56px; padding: 10px 12px 10px 14px; color: var(--ink); text-decoration: none;
+  }
+  .cl-riga:hover { background: var(--amaranto-wash); color: var(--ink); }
+  .cl-nome { grid-area: nome; font-weight: 700; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+  .cl-n { grid-area: n; font-weight: 800; font-size: 16px; color: var(--amaranto); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cl-manca { grid-area: manca; font-size: 14px; color: var(--ink-soft); }
+  .cl-nota { grid-area: nota; font-size: 13px; color: var(--muted); font-style: italic; }
+  .cl-nota span { display: block; }
+  .cl-freccia { grid-area: freccia; width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Parti a richiesta (<details>): il titolo e' il tasto, alto almeno 48 px. */
+  details { margin-top: 10px; border-top: 1px solid var(--line); }
+  summary {
+    list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    min-height: 52px; padding: 6px 0;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary h2, summary .sum-t { flex: 1 1 auto; min-width: 0; }
+  summary .sum-t { font-weight: 700; font-size: 15px; color: var(--ink-soft); }
+  summary .chevron { width: 20px; height: 20px; flex: 0 0 auto; fill: none; stroke: var(--ink-soft); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s var(--ease); }
+  details[open] > summary .chevron { transform: rotate(180deg); }
+  summary:hover h2, summary:hover .sum-t { color: var(--amaranto); }
+
+  /* ---------- Metodo ---------- */
+  .metodo { margin-top: 48px; max-width: 760px; scroll-margin-top: 12px; }
+  .metodo > h2 { margin-bottom: 4px; font-size: clamp(19px, calc((100vw - 32px) / 15), 26px); }
+  .metodo summary h2 { font-size: clamp(17px, calc((100vw - 32px) / 14), 20px); }
+  .metodo p, .metodo li { font-size: 16px; line-height: 1.6; }
+  .metodo p { margin: 12px 0 0; }
+  .metodo ul { margin: 4px 0 14px; padding-left: 20px; }
+  .metodo li + li { margin-top: 8px; }
+  .metodo a { overflow-wrap: anywhere; }
+
+  .piede { margin-top: 48px; padding: 22px 0 40px; border-top: 3px solid var(--amaranto); font-size: 15px; color: var(--ink-soft); }
+  .piede p { margin: 0; }
+  .piede p + p { margin-top: 6px; }
+  .piede a { display: inline-block; padding: 12px 0; }
+
+  @media (min-width: 1024px) {
+    :root { --gutter: 32px; }
+    .testata { padding-top: 44px; }
+    .corpo { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 36px; align-items: start; }
+    .mappa-blocco { position: sticky; top: 16px; }
+    #tp-svg { max-height: calc(100vh - 230px); }
+    .classifica { margin-top: 0; }
+    .classifica h2 { font-size: 20px; }
+  }
+  @media (prefers-reduced-motion: reduce) { summary .chevron { transition: none; } }
+</style>
+</head>
+<body>
+<header class="barra">
+  <a class="marchio" href="/">Quartieri di Roma&nbsp;<span>2026</span></a>
+  <a class="torna" href="/#trasporti"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Mappa</a>
+</header>
+<div class="riga-amaranto"></div>
+
+<main class="contenitore">
+  <section class="testata" aria-labelledby="titolo">
+    <h1 id="titolo">Chi ha un mezzo vicino?</h1>
+    <p class="misura">Quanti romani abitano vicino a una fermata dove @@DOVE_PASSA@@, fra le @@ORA_DA@@ e le @@ORA_A@@ del mattino</p>
+    <p class="chi">È la prima fase di un progetto sperimentale di Urbe Hub su @@SU_DATI@@. I risultati sono stime indicative e non ufficiali: non è un servizio di Roma Capitale né delle aziende di trasporto.</p>
+    <!--<<TP_AVVERTENZA>>-->
+    <!--<<TP_TESTATA>>-->
+    <a class="cta" href="/#trasporti=copertura"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 4 3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5zM9 4v13M15 6.5v13"/></svg>Apri la mappa dei trasporti</a>
+  </section>
+
+  <div class="corpo">
+    <section class="mappa-blocco" aria-labelledby="tp-svg-titolo">
+      <div class="mappa-box" id="mappa-box">
+<!--<<TP_MAPPA>>-->
+      </div>
+      <div class="tp-dato-area" id="tp-dato" aria-live="polite">
+        <p class="vuoto" id="tp-dato-vuoto">Tocca un'area, o passaci sopra col mouse, per vedere il suo dato</p>
+      </div>
+      <div class="legenda">
+        <span class="leg-t">Residenti con un mezzo frequente vicino</span>
+        <ul><!--<<TP_LEGENDA>>--></ul>
+      </div>
+      <details class="tabella-aree" data-parte="tabella">
+        <summary><span class="sum-t">Le stesse aree in una tabella</span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg></summary>
+        <table>
+          <caption>@@TIPI_CLASSIFICA_MAIUSC@@ con almeno @@ABITANTI_MIN@@ abitanti, in ordine di nome</caption>
+          <thead><tr><th scope="col">Area</th><th scope="col">Municipio</th><th scope="col">Residenti serviti</th></tr></thead>
+          <tbody><!--<<TP_TUTTE>>--></tbody>
+        </table>
+        <p class="spiega">@@NOTA_DUBBIO@@</p>
+      </details>
+      <p class="attribuzione">Confini delle aree e dei municipi: Roma Capitale, delibera 150/2026</p>
+    </section>
+
+    <section class="classifica" id="classifica">
+      <!--<<TP_CLASSIFICA>>-->
+    </section>
+  </div>
+
+  <section class="metodo" id="metodo">
+    <h2>Come si misura</h2>
+    <!--<<TP_METODO>>-->
+
+    <details data-parte="limiti">
+      <summary><h2>Cosa non misura</h2><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg></summary>
+      <ul>
+        <li>Le distanze sono in linea d'aria. A piedi @@R_SUP@@ metri possono diventare molti di più se in mezzo c'è un fiume, una ferrovia o un parco recintato</li>
+        <li>Contano gli orari programmati: ritardi, corse saltate e mezzi pieni non ci sono</li>
+        <li>Guardiamo solo le ore dalle @@ORA_DA@@ alle @@ORA_A@@ di un giorno. La sera e nei festivi passano meno mezzi e il numero sarebbe diverso</li>
+<!--<<TP_LIMITI>>-->
+        <li>Una fermata appena sotto la soglia vale come una fermata senza mezzi. Per questo diamo anche la quota con soglie diverse</li>
+      </ul>
+    </details>
+
+    <details data-parte="fonti">
+      <summary><h2>Fonti e licenze</h2><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg></summary>
+      <ul>
+<!--<<TP_FONTI>>-->
+      </ul>
+      <p>Sulla <a href="/#trasporti">mappa dei trasporti</a> ci sono linee, fermate e orari programmati: per ogni fermata le prossime partenze, per ogni linea il percorso e la tabella del giorno. Ci sono anche la copertura area per area e la data dei dati. Gli orari sono programmati; con l'interruttore “Mezzi dal vivo” si vedono anche bus e tram dove sono, con gli arrivi e gli avvisi di Roma Servizi per la Mobilità, aggiornati ogni 30 secondi (metro e treni non sono tracciati).</p>
+    </details>
+  </section>
+
+  <footer class="piede">
+    <p>Contiamo le visite in forma anonima, senza cookie e senza salvare l'indirizzo IP.</p>
+    <p>Codice e dati: <a href="https://github.com/urbe-hub/quartieri-roma-2026" target="_blank" rel="noopener">repository</a> · <a href="https://github.com/urbe-hub/quartieri-roma-2026/blob/main/THIRD_PARTY.md" target="_blank" rel="noopener">Licenze</a></p>
+    <p><a href="https://github.com/urbe-hub/quartieri-roma-2026/issues" target="_blank" rel="noopener">Segnala un errore</a></p>
+  </footer>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  // ====================================================================
+  // Chi ha un mezzo vicino: la mappetta in SVG e le liste sono gia' nell'HTML (build.py, da
+  // tpl/indice.json). Qui solo il dato dell'area: al passaggio del mouse lo si vede, al tocco o
+  // al clic resta fisso, col link che apre l'area sulla mappa (/#<codice>). Da tastiera vale la
+  // tabella sotto la mappa, che ha gli stessi dati e gli stessi link.
+  // Statistiche: solo tre gesti, mai valori ne' nomi (MAPPA_TRACCIA, traccia.js).
+  // ====================================================================
+  var AREE = /*<<TP_AREE>>*/;   // codice -> [nome, municipio, dato, sotto, nota]; nome vuoto: area da non nominare
+  var svg = document.getElementById("tp-svg"), sel = document.getElementById("tp-sel");
+  var dato = document.getElementById("tp-dato"), vuoto = document.getElementById("tp-dato-vuoto").outerHTML;
+  var fisso = null, sopra = null;
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; });
+  }
+  function traccia(nome, dati) {
+    try { if (window.MAPPA_TRACCIA) window.MAPPA_TRACCIA(nome, dati); } catch (e) {}
+  }
+  function areaDi(ev) {
+    var p = ev.target && ev.target.closest ? ev.target.closest("path[data-c]") : null;
+    return p && AREE[p.getAttribute("data-c")] ? p : null;
+  }
+  function mostra(p, hover) {
+    if (!p) {
+      sel.setAttribute("d", "");
+      dato.innerHTML = vuoto;
+      return;
+    }
+    var c = p.getAttribute("data-c"), a = AREE[c];
+    sel.setAttribute("d", p.getAttribute("d"));
+    sel.setAttribute("class", hover ? "hover" : "");
+    dato.innerHTML = (a[0] ? '<p class="nome">' + escapeHtml(a[0]) + (a[1] ? " · " + escapeHtml(a[1]) : "") + "</p>" : "") +
+      '<p class="dato">' + escapeHtml(a[2]) + "</p>" + '<p class="sotto">' + escapeHtml(a[3]) + "</p>" +
+      (a[4] ? '<p class="sotto">' + escapeHtml(a[4]) + "</p>" : "") +
+      (a[0] ? '<a href="/#' + encodeURIComponent(c) + '">Apri sulla mappa</a>' : "");
+  }
+  if (svg && sel) {
+    svg.addEventListener("click", function (ev) {
+      var p = areaDi(ev);
+      if (p === fisso) { fisso = null; mostra(sopra, true); return; }
+      fisso = p;
+      mostra(p, false);
+      if (p) traccia("trasporti-pagina-area");
+    });
+    svg.addEventListener("pointerover", function (ev) {
+      if (ev.pointerType !== "mouse") return;
+      var p = areaDi(ev);
+      sopra = p;
+      if (p) mostra(p, true);
+    });
+    svg.addEventListener("pointerleave", function (ev) {
+      if (ev.pointerType !== "mouse") return;
+      sopra = null;
+      mostra(fisso, false);
+    });
+  }
+
+  // ---------- Statistiche: righe delle liste e parti a richiesta ----------
+  document.getElementById("classifica").addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("a.cl-riga");
+    if (a) traccia("trasporti-pagina-lista", { sezione: a.getAttribute("data-sezione") });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("details[data-parte]"), function (det) {
+    det.addEventListener("toggle", function () {
+      if (det.open) traccia("trasporti-pagina-metodo", { parte: det.getAttribute("data-parte") });
+    });
+  });
+})();
+</script>
+</body>
+</html>

@@ -74,6 +74,7 @@ Uso:
     python3 build.py --produzione --senza-bici  # produzione col solo "a piedi", per scelta
 
 Variabile d'ambiente MAPPA_DIST: cartella di uscita diversa da dist/.
+Variabile d'ambiente MAPPA_TPL_REMOTO: origine remota dei dati della lente Trasporti (vedi TPL_REMOTO).
 """
 
 import base64
@@ -135,6 +136,13 @@ COPERTURA_SRC = SCRIPT_DIR / "data" / "copertura" / "copertura.json"
 COPERTURA_OUT = DIST_DIR / "copertura"
 # Spenta in questo rilascio: la mappa non carica lo strato (versione a None). Torna con True.
 COPERTURA_NEL_RILASCIO = True
+
+# Mezzi dal vivo nella lente Trasporti: il ponte api/vivo.js (funzione Vercel, stesso dominio, quindi
+# basta connect-src 'self') legge i feed GTFS-RT di Roma Servizi per la Mobilita'. Spento, il build non
+# copia la funzione e la lente non mostra l'interruttore. MAPPA_VIVO=0 lo spegne per un build solo.
+VIVO_NEL_SITO = True
+VIVO_SRC = SCRIPT_DIR / "api" / "vivo.js"
+VIVO_DIR_OUT = DIST_DIR / "api"
 # I 15 minuti leggono lo stesso data/servizi/servizi.json del focus:
 # dist/servizi-15-minuti.json non esiste piu' (si toglie se e' rimasto li').
 QUINDICI_VECCHIO_OUT = DIST_DIR / "servizi-15-minuti.json"
@@ -618,20 +626,23 @@ def csp_report_only():
     # (script e invio) solo se sono accese. Niente frame-ancestors: la mappa si puo'
     # incorniciare in altre pagine. Se le tile cambiano fornitore, va cambiato anche l'host qui:
     # la 2D usa le tile raster di OpenStreetMap, la 3D le vettoriali e lo sprite di OpenFreeMap.
+    # L'origine remota dei trasporti (TPL_REMOTO) entra in connect-src solo se c'e': spenta, la
+    # CSP resta identica.
     stat = (" " + STATISTICHE_HOST.rstrip("/")) if statistiche_id() else ""
+    remoto = (" " + tpl_remoto_origine()) if tpl_remoto() else ""
     return (
         "default-src 'self'; "
         "script-src 'self' 'unsafe-inline' blob:" + stat + "; "
         "style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: blob: https://tile.openstreetmap.org " + OPENFREEMAP_HOST + "; "
         "font-src 'self' data:; "
-        "connect-src 'self' https://tile.openstreetmap.org " + OPENFREEMAP_HOST + stat + "; "
+        "connect-src 'self' https://tile.openstreetmap.org " + OPENFREEMAP_HOST + stat + remoto + "; "
         "worker-src 'self' blob:; "
         "object-src 'none'; base-uri 'self'; form-action 'self'"
     )
 
 
-def config_vercel(produzione=False):
+def config_vercel(produzione=False, trasporti=False):
     # dist/ e' la cartella pubblicata: i dati cambiano nome (?v=) quando cambiano, quindi
     # possono restare in cache per un anno; index.html si rivalida sempre. Il noindex sta
     # anche qui come header (per i JSON che non hanno il meta), tranne in produzione.
@@ -647,9 +658,13 @@ def config_vercel(produzione=False):
         generale.insert(0, {"key": "X-Robots-Tag", "value": "noindex, nofollow"})
     # La pagina dei 15 minuti sta in dist/15-minuti/index.html: il rewrite la serve anche su
     # /15-minuti senza la barra finale, e si rivalida sempre come la mappa.
+    # /trasporti solo se la pagina esce (indice dei trasporti acceso e presente).
+    pagina_tp = [{"source": "/trasporti", "headers": rivalida},
+                 {"source": "/trasporti/index.html", "headers": rivalida}] if trasporti else []
     return {
         "rewrites": [{"source": "/15-minuti", "destination": "/15-minuti/index.html"},
-                     {"source": "/ciclabili", "destination": "/ciclabili/index.html"}],
+                     {"source": "/ciclabili", "destination": "/ciclabili/index.html"}]
+                    + ([{"source": "/trasporti", "destination": "/trasporti/index.html"}] if trasporti else []),
         "headers": [
             {"source": "/(.*)", "headers": generale},
             {"source": "/", "headers": rivalida},
@@ -665,6 +680,7 @@ def config_vercel(produzione=False):
             {"source": "/rete/(.*)", "has": con_v, "headers": immutabile},
             {"source": "/rete-bici/(.*)", "has": con_v, "headers": immutabile},
             {"source": "/piste/(.*)", "has": con_v, "headers": immutabile},
+            {"source": "/tpl/(.*)", "has": con_v, "headers": immutabile},
             {"source": "/copertura/(.*)", "has": con_v, "headers": immutabile},
             {"source": "/servizi/(.*)", "has": con_v, "headers": immutabile},
             {"source": "/3d/(.*)", "has": con_v, "headers": immutabile},
@@ -674,12 +690,32 @@ def config_vercel(produzione=False):
             {"source": "/antenne/index.html", "headers": [{"key": "Cache-Control", "value": "public, max-age=0, must-revalidate"}]},
             {"source": "/antenne/antenne.json", "headers": immutabile},
             {"source": "/antenne/civici.json", "headers": immutabile},
-        ]
+        ] + pagina_tp
     }
 
 
-def scrivi_vercel_json(produzione=False):
-    VERCEL_OUT.write_text(json.dumps(config_vercel(produzione), indent=2) + "\n", encoding="utf-8")
+def vivo_acceso():
+    return VIVO_NEL_SITO and os.environ.get("MAPPA_VIVO", "1").strip() != "0"
+
+
+def copia_vivo():
+    # Solo vivo.js in dist/api/: test, fixture e server locale restano fuori dal sito.
+    # Torna True se la funzione e' uscita.
+    if VIVO_DIR_OUT.exists():
+        shutil.rmtree(VIVO_DIR_OUT)
+    if not vivo_acceso():
+        print("Mezzi dal vivo: spenti.")
+        return False
+    if not VIVO_SRC.exists():
+        raise SystemExit("Errore: manca " + str(VIVO_SRC) + " (ponte dei mezzi dal vivo).")
+    VIVO_DIR_OUT.mkdir(parents=True)
+    shutil.copyfile(VIVO_SRC, VIVO_DIR_OUT / "vivo.js")
+    print("Mezzi dal vivo: ponte copiato in " + str(VIVO_DIR_OUT / "vivo.js") + ".")
+    return True
+
+
+def scrivi_vercel_json(produzione=False, trasporti=False):
+    VERCEL_OUT.write_text(json.dumps(config_vercel(produzione, trasporti), indent=2) + "\n", encoding="utf-8")
 
 
 def senza_noindex(html):
@@ -1114,6 +1150,630 @@ def copia_biciplan():
         raise SystemExit("Errore: il gate ha trovato footprint in " + str(f) + ". Build FALLITA.")
     print("Biciplan: " + str(len(pulito["t"])) + " tratte, gate OK.")
     return hash_corto([f])
+
+
+
+# --- Lente Trasporti (quarto giro): rete, fermate e orari programmati ---
+# I dati di data/tpl/ (prepara_gtfs.py, formato 2 in data/tpl/FORMATO.md, e prepara_ferrovie.py) sono la
+# fonte. Sul sito escono, tutti della stessa generazione (gen):
+#   tpl/rete.json        le linee (tipo, sigla, capolinea, gestore, feed, colore, tracciati) e le fermate
+#                        raggruppate (paline con lo stesso nome entro TPL_STESSA_FERMATA_M diventano una
+#                        fermata) con, per ogni linea che ci passa, dove va da li'. Formato in fondo a
+#                        data/tpl/FORMATO.md, "Sul sito".
+#   tpl/manifest.json    e tpl/linee/<id>.json: gli orari programmati (formato 2, riscritti campo per
+#                        campo); la lente scarica un file di linea solo quando apre la linea o la fermata.
+#                        Se un file di linea manca o e' di un'altra generazione, questi non escono: la
+#                        lente va avanti senza orari (VERSIONI.tplOrari false) e il build lo dice.
+#   tpl/indice.json      la copertura per area (copia_indice_trasporti), per la vista Copertura e la riga
+#                        nella scheda dell'area.
+# linee.json e fermate.json non escono: rete.json li riassume.
+TPL_SRC = SCRIPT_DIR / "data" / "tpl"
+TPL_OUT = DIST_DIR / "tpl"
+TPL_RETE_OUT = TPL_OUT / "rete.json"
+TPL_VERSIONE_RETE = 3
+TPL_STESSA_FERMATA_M = 250
+TPL_DESTINAZIONI_MAX = 2
+TPL_CATEGORIE = ("metro", "treno", "tram", "bus", "nott", "cotral")
+_RE_ID_LINEA = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
+_RE_ID_FERMATA = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
+_RE_DATA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_RE_GENERATO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$")
+_RE_COLORE = re.compile(r"^([0-9A-Fa-f]{6})?$")
+_RE_FEED = re.compile(r"^[a-z][a-z0-9-]{0,19}$")
+_RE_HTTPS_TPL = re.compile(r"^https://[^\s\"'<>]+$")
+TPL_STATI_DATA = ("ok", "stub", "assente")
+FERROVIE_STATI = ("attiva", "sospesa", "chiusa")
+_RE_SOTTOTIPO = re.compile(r"^[a-z]{1,20}$")
+# Tipi di linea ammessi nei file con orari (FORMATO.md, versione 2); i treni con orari arrivano come "treno".
+TPL_TIPI = ("metro", "tram", "bus", "cotral", "treno")
+TPL_MOTIVI_NOTTE = ("divergente", "dopo-incerto", "dopo-assente")
+TPL_VERSIONE = 2
+# Bit dei tipi nella maschera delle fermate: oggi 1, 2, 4, 8, 16 (FORMATO.md). Si accetta un byte
+# intero: un tipo nuovo (un bit in piu') non deve fermare il build prima che la lente lo conosca.
+TPL_MASCHERA_MAX = 255
+TPL_MANIFEST_OUT = TPL_OUT / "manifest.json"
+TPL_LINEE_OUT = TPL_OUT / "linee"
+
+# Origine remota dei dati della lente Trasporti: la cartella tpl/ pubblicata ogni notte su GitHub Pages
+# dal workflow aggiorna-trasporti (manifest.json, rete.json, linee/<id>.json, indice.json, della stessa
+# gen). Vuota = la lente legge solo la copia nel sito (dist/tpl/) e la CSP resta quella di sempre. Con un
+# indirizzo la lente chiede prima il manifest remoto e lo usa se e' piu' fresco della copia nel sito
+# (altrimenti, o se non risponde, ripiega sulla copia nel sito, senza mai mischiare le due); la CSP ammette
+# quell'origine in connect-src. La variabile d'ambiente MAPPA_TPL_REMOTO vale piu' della costante. Solo
+# https (http solo per localhost e 127.0.0.1, per le prove). Si accende alla pubblicazione, dopo aver
+# attivato GitHub Pages sul repo pubblico (README, "Aggiornamento notturno").
+TPL_REMOTO = ""
+MARKER_TPL_REMOTO = "/*<<TPL_REMOTO>>*/"
+_RE_TPL_REMOTO = re.compile(r"^(https://[A-Za-z0-9.-]+(:\d{1,5})?|http://(localhost|127\.0\.0\.1)(:\d{1,5})?)(/[A-Za-z0-9._~/-]*)?$")
+
+
+def tpl_remoto():
+    # L'indirizzo base dell'origine remota, con la barra finale ("" = spenta).
+    valore = os.environ.get("MAPPA_TPL_REMOTO", TPL_REMOTO).strip()
+    if not valore:
+        return ""
+    if not _RE_TPL_REMOTO.match(valore):
+        raise SystemExit("Errore: TPL_REMOTO deve essere un indirizzo https (o http://localhost per le prove), senza"
+                         " query ne' frammento (" + valore + ").")
+    return valore if valore.endswith("/") else valore + "/"
+
+
+def tpl_remoto_build(produzione):
+    # L'origine remota della pagina: in produzione solo https (http e' per le prove su localhost).
+    remoto = tpl_remoto()
+    if produzione and remoto.startswith("http://"):
+        raise SystemExit("Errore: in produzione TPL_REMOTO deve essere https (" + remoto + ").")
+    return remoto
+
+
+def tpl_remoto_origine():
+    # Schema, host e porta dell'origine remota, per la CSP ("" se spenta).
+    base = tpl_remoto()
+    if not base:
+        return ""
+    return re.match(r"^(https?://[^/]+)", base).group(1)
+
+
+def applica_tpl_remoto(html, remoto):
+    # Nel template la riga e' `const TPL_REMOTO = /*<<TPL_REMOTO>>*/"";`: si sostituisce tutta la sequenza
+    # marcatore + "" con la stringa JSON dell'origine (spenta: resta ""). Senza il "" dopo, solo il
+    # marcatore. Se il marcatore non c'e' (template di un giro senza origine remota) si avvisa e basta:
+    # la pagina legge solo la copia nel sito.
+    valore = dump_json_sicuro(remoto)
+    if html.count(MARKER_TPL_REMOTO) > 1:
+        raise SystemExit("Errore: marker " + MARKER_TPL_REMOTO + " trovato piu' di una volta nel template.")
+    if MARKER_TPL_REMOTO + '""' in html:
+        return html.replace(MARKER_TPL_REMOTO + '""', valore, 1)
+    if MARKER_TPL_REMOTO in html:
+        return html.replace(MARKER_TPL_REMOTO, valore, 1)
+    if remoto:
+        print("ATTENZIONE: TPL_REMOTO acceso (" + remoto + ") ma il template non ha il marker " + MARKER_TPL_REMOTO
+              + ": la lente legge solo la copia nel sito.")
+    else:
+        print("Avviso: il template non ha il marker " + MARKER_TPL_REMOTO + " (origine remota dei trasporti).")
+    return html
+
+
+def _tpl_data(x):
+    if not (_ok_str(x) and _RE_DATA.match(x)):
+        return False
+    try:
+        datetime.date.fromisoformat(x)
+    except ValueError:
+        return False
+    return True
+
+
+def _tpl_chiedi(cond, cosa):
+    if not cond:
+        raise ValueError(cosa)
+
+
+def _tpl_categoria(l):
+    # La categoria a schermo: le notturne (sottotipo dei dati) a parte, il resto il tipo.
+    if l["t"] in ("bus", "tram", "metro") and "notturna" in l.get("s", []):
+        return "nott"
+    return l["t"]
+
+
+def _tpl_testo(x, massimo=200):
+    return isinstance(x, str) and 0 < len(x) <= massimo
+
+
+def _tpl_norm_nome(s):
+    # Chiave per riconoscere due paline della stessa fermata: minuscole, senza accenti, punteggiatura e
+    # spazi doppi ("P.zza Venezia" e "P.za Venezia" restano diverse: il feed scrive lo stesso nome).
+    import unicodedata
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii").lower()
+    return " ".join(re.sub(r"[^a-z0-9()]+", " ", s).split())
+
+
+def _tpl_metri(a, b):
+    # Distanza in metri fra due punti (lat, lon) in gradi, approssimazione piana (vale a Roma).
+    dy = (a[0] - b[0]) * 111195.0
+    dx = (a[1] - b[1]) * 111195.0 * math.cos(math.radians((a[0] + b[0]) / 2))
+    return math.hypot(dx, dy)
+
+
+def _tpl_gruppi(punti, chiavi, raggio):
+    # Raggruppa i punti con la stessa chiave entro raggio metri, a catena (union-find). Ritorna la lista
+    # dei gruppi, ciascuno la lista degli indici in ordine; i gruppi nell'ordine del primo indice.
+    padre = list(range(len(punti)))
+
+    def radice(i):
+        while padre[i] != i:
+            padre[i] = padre[padre[i]]
+            i = padre[i]
+        return i
+
+    per_chiave = {}
+    for i, k in enumerate(chiavi):
+        per_chiave.setdefault(k, []).append(i)
+    for idx in per_chiave.values():
+        for a in range(len(idx)):
+            for b in range(a + 1, len(idx)):
+                i, j = idx[a], idx[b]
+                if _tpl_metri(punti[i], punti[j]) <= raggio:
+                    ri, rj = radice(i), radice(j)
+                    if ri != rj:
+                        padre[max(ri, rj)] = min(ri, rj)
+    gruppi = {}
+    for i in range(len(punti)):
+        gruppi.setdefault(radice(i), []).append(i)
+    return [gruppi[k] for k in sorted(gruppi)]
+
+
+def _tpl_destinazioni(cartella, linee, gen=None):
+    # Per ogni (fermata, indice di linea) le destinazioni dei percorsi che li' fanno salire, dal percorso
+    # piu' usato (i percorsi di un file di linea sono in quell'ordine). L'ultima fermata di un percorso
+    # non conta (li' si scende), salvo quando la corsa prosegue oltre il tratto scritto (ap [.., 1]).
+    # Un file di linea di un'altra generazione (gen diverso dal manifest) non si legge: mai mischiare.
+    dest = {}
+    for li, l in enumerate(linee):
+        f = cartella / ("linee/" + l["id"] + ".json")
+        if not f.exists():
+            continue
+        d = json.loads(f.read_text(encoding="utf-8"))
+        if gen is not None and d.get("gen") != gen:
+            continue
+        _tpl_chiedi(d.get("id") == l["id"], "file di linea " + l["id"])
+        for p in d.get("p", []):
+            ferme = p.get("f") or []
+            h = p.get("h")
+            _tpl_chiedi(_tpl_testo(h, 120) and isinstance(ferme, list), "percorso di " + l["id"])
+            prosegue = isinstance(p.get("ap"), list) and len(p["ap"]) == 2 and p["ap"][1] == 1
+            for k, fid in enumerate(ferme):
+                if k == len(ferme) - 1 and not prosegue:
+                    continue
+                lista = dest.setdefault((fid, li), [])
+                if h not in lista:
+                    lista.append(h)
+    return dest
+
+
+# Gli orari sul sito (quarto giro): manifest.json e i file per linea, riscritti campo per campo come nel
+# secondo giro. linee.json e fermate.json si puliscono solo per controllare i file di linea (righe, paline).
+
+def _tpl_flat(g):
+    # Una polilinea a delta (codifica di biciplan.json), o la lista vuota se manca il tracciato.
+    return isinstance(g, list) and (g == [] or _ok_flat(g))
+
+
+def _tpl_manifest_pulito(d):
+    # manifest.json: versione, generazione, le 8 date da rif-1 a rif+6, frequenze, feed con le loro
+    # fonti e gli stati delle date, conteggi e pesi. Riscritto campo per campo; campi in piu' si
+    # lasciano fuori senza fermare il build.
+    _tpl_chiedi(isinstance(d, dict) and d.get("v") == TPL_VERSIONE, "versione del manifest")
+    _tpl_chiedi(_ok_str(d["generato"]) and _RE_GENERATO.match(d["generato"]), "generato")
+    _tpl_chiedi(_tpl_data(d["rif"]), "rif")
+    # gen: l'identificativo di generazione (AAAAMMGGhhmmss), uguale in tutti i file dello stesso giro
+    _tpl_chiedi("gen" not in d or (_ok_str(d["gen"]) and re.match(r"^\d{14}$", d["gen"])), "gen")
+    rif = datetime.date.fromisoformat(d["rif"])
+    attese = [(rif + datetime.timedelta(days=i)).isoformat() for i in range(-1, 7)]
+    _tpl_chiedi(d["date"] == attese, "date (attese le 8 da rif-1 a rif+6)")
+    fr = d["frequenze"]
+    _tpl_chiedi(isinstance(fr, dict) and fr["giorno"] in attese and isinstance(fr["ripiego"], bool), "frequenze")
+    fasce = fr["fasce"]
+    _tpl_chiedi(isinstance(fasce, list) and fasce and all(isinstance(x, list) and len(x) == 2 and _ok_int(x[0]) and _ok_int(x[1])
+                                                         and 0 <= x[0] < x[1] <= 48 for x in fasce), "fasce")
+    feed = d["feed"]
+    _tpl_chiedi(isinstance(feed, dict) and feed, "feed")
+    feed_out = {}
+    for nome, f in feed.items():
+        _tpl_chiedi(_ok_str(nome) and _RE_FEED.match(nome) and isinstance(f, dict), "nome del feed")
+        _tpl_chiedi(_ok_str(f["fonte"]) and f["fonte"].strip() and _ok_str(f["licenza"]), "fonte del feed " + nome)
+        _tpl_chiedi(_ok_str(f["url"]) and re.match(r"^https?://[^\s\"'<>]+$", f["url"]), "url del feed " + nome)
+        _tpl_chiedi(_tpl_data(f["data"]), "data del feed " + nome)
+        cal = f["calendario"]
+        _tpl_chiedi(isinstance(cal, list) and len(cal) == 2 and all(_tpl_data(x) for x in cal) and cal[0] <= cal[1],
+                    "calendario del feed " + nome)
+        stati = f["date"]
+        _tpl_chiedi(isinstance(stati, dict) and set(stati) == set(attese) and all(stati[x] in TPL_STATI_DATA for x in attese),
+                    "stati delle date del feed " + nome)
+        _tpl_chiedi(_ok_int(f["linee"]) and f["linee"] >= 0 and _ok_int(f["fermate"]) and f["fermate"] >= 0, "conteggi del feed " + nome)
+        # nell'ordine di FORMATO.md; nome, servizio, gestori e incerte facoltativi (arrivati dopo)
+        uscita = {}
+        if "nome" in f:   # il nome breve, per la riga di attribuzione
+            _tpl_chiedi(_ok_str(f["nome"]) and f["nome"].strip() and len(f["nome"]) <= 60, "nome del feed " + nome)
+            uscita["nome"] = f["nome"]
+        uscita.update({"fonte": f["fonte"], "licenza": f["licenza"]})
+        if "pagina" in f:   # la pagina ufficiale della fonte, sempre https (il link pubblico)
+            _tpl_chiedi(_ok_str(f["pagina"]) and re.match(r"^https://[^\s\"'<>]+$", f["pagina"]), "pagina del feed " + nome)
+            uscita["pagina"] = f["pagina"]
+        uscita.update({"url": f["url"], "data": f["data"], "calendario": list(cal)})
+        if "servizio" in f:   # prima e ultima data con corse
+            se = f["servizio"]
+            _tpl_chiedi(isinstance(se, list) and len(se) == 2 and all(_tpl_data(x) for x in se) and se[0] <= se[1],
+                        "servizio del feed " + nome)
+            uscita["servizio"] = list(se)
+        uscita["date"] = {x: stati[x] for x in attese}
+        if "gestori" in f:   # l'ultima data con corse di ogni gestore
+            ge = f["gestori"]
+            _tpl_chiedi(isinstance(ge, dict) and all(_ok_str(k) and k.strip() and _tpl_data(v) for k, v in ge.items()), "gestori del feed " + nome)
+            uscita["gestori"] = dict(ge)
+        uscita.update({"linee": f["linee"], "fermate": f["fermate"]})
+        if "incerte" in f:   # le coppie [linea, data] con due orari alternativi
+            inc = f["incerte"]
+            _tpl_chiedi(isinstance(inc, list) and all(isinstance(x, list) and len(x) == 2 and _ok_str(x[0]) and _RE_ID_LINEA.match(x[0])
+                                                      and x[1] in attese for x in inc), "incerte del feed " + nome)
+            uscita["incerte"] = [list(x) for x in inc]
+        if "notti" in f:   # le notti incerte: [linea, giorno, minuto di fine, motivo]
+            nt = f["notti"]
+            _tpl_chiedi(isinstance(nt, list) and all(isinstance(x, list) and len(x) == 4 and _ok_str(x[0]) and _RE_ID_LINEA.match(x[0])
+                                                     and x[1] in attese and _ok_int(x[2]) and 0 < x[2] <= 2880 and x[3] in TPL_MOTIVI_NOTTE
+                                                     for x in nt), "notti del feed " + nome)
+            uscita["notti"] = [list(x) for x in nt]
+        feed_out[nome] = uscita
+    _tpl_chiedi(all(stato == "ok" for stato in (feed_out[n]["date"][fr["giorno"]] for n in feed_out)), "giorno delle frequenze senza orari")
+    # feed chiesti e saltati per intero: {feed: {"nome": nome breve, "motivo": testo}} (facoltativo)
+    saltati = d.get("saltati", {})
+    _tpl_chiedi(isinstance(saltati, dict) and all(
+        _ok_str(k) and _RE_FEED.match(k) and k not in feed_out and isinstance(v, dict) and _ok_str(v.get("nome")) and v["nome"].strip()
+        and len(v["nome"]) <= 80 and _ok_str(v.get("motivo")) for k, v in saltati.items()), "saltati")
+    saltati = {k: {"nome": v["nome"], "motivo": v["motivo"]} for k, v in saltati.items()}
+    c = d["conteggi"]
+    _tpl_chiedi(isinstance(c, dict) and isinstance(c["linee"], dict)
+                and all(_ok_str(k) and _ok_int(v) and v >= 0 for k, v in c["linee"].items()), "conteggi delle linee")
+    _tpl_chiedi(_ok_int(c["fermate"]) and c["fermate"] >= 0 and _ok_int(c["senza_corse"]) and c["senza_corse"] >= 0, "conteggi")
+    _tpl_chiedi(isinstance(c["corse"], dict) and set(c["corse"]) <= set(attese)
+                and all(_ok_int(v) and v >= 0 for v in c["corse"].values()), "corse per data")
+    p = d["pesi"]
+    _tpl_chiedi(isinstance(p, dict) and isinstance(p["massimo"], list) and len(p["massimo"]) == 2 and _ok_str(p["massimo"][0])
+                and _ok_int(p["massimo"][1]), "pesi")
+    pesi = {"massimo": list(p["massimo"])}
+    for k in ("linee.json", "fermate.json", "linee"):
+        _tpl_chiedi(isinstance(p[k], list) and all(_ok_int(x) and x >= 0 for x in p[k]), "pesi " + k)
+        pesi[k] = list(p[k])
+    return {"v": TPL_VERSIONE, "generato": d["generato"], "rif": d["rif"], **({"gen": d["gen"]} if "gen" in d else {}), "date": attese,
+            "frequenze": {"giorno": fr["giorno"], "ripiego": fr["ripiego"], "fasce": [list(x) for x in fasce]},
+            "feed": feed_out, "saltati": dict(saltati),
+            "conteggi": {"linee": dict(c["linee"]), "fermate": c["fermate"], "corse": {x: c["corse"][x] for x in attese if x in c["corse"]},
+                         "senza_corse": c["senza_corse"]},
+            "pesi": {k: pesi[k] for k in ("linee.json", "fermate.json", "linee", "massimo")}}
+
+
+def _tpl_linee_pulito(d, man):
+    # linee.json: riscritto campo per campo, forma e tipi come in data/tpl/FORMATO.md (versione 2).
+    _tpl_chiedi(isinstance(d, dict) and d.get("v") == TPL_VERSIONE, "versione di linee.json")
+    _tpl_chiedi(d["rif"] == man["rif"] and d.get("gen") == man.get("gen"), "rif o gen di linee.json diversi dal manifest")
+    _tpl_chiedi(d["date"] == man["date"], "date di linee.json diverse dal manifest")
+    n_fasce = len(man["frequenze"]["fasce"])
+    linee, visti = [], set()
+    for l in d["l"]:
+        _tpl_chiedi(isinstance(l, dict) and _ok_str(l["id"]) and _RE_ID_LINEA.match(l["id"]) and l["id"].lower() not in visti, "id linea")
+        lid = l["id"]
+        visti.add(lid.lower())
+        _tpl_chiedi(l["t"] in TPL_TIPI, "tipo linea " + lid)
+        _tpl_chiedi(isinstance(l["s"], list) and all(_ok_str(x) and _RE_SOTTOTIPO.match(x) for x in l["s"]), "sottotipi " + lid)
+        _tpl_chiedi(_ok_str(l["n"]) and _ok_str(l["a"]) and _ok_str(l["c"]) and _RE_COLORE.match(l["c"]), "testi " + lid)
+        _tpl_chiedi(l["fo"] in man["feed"], "feed della linea " + lid)
+        ok = [x for x in man["date"] if man["feed"][l["fo"]]["date"][x] == "ok"]
+        k = l["k"]
+        # solo le date con corse, e solo date con orari del feed della linea
+        _tpl_chiedi(isinstance(k, dict) and set(k) <= set(ok) and all(_ok_int(v) and v >= 1 for v in k.values()), "corse " + lid)
+        fq = l["fq"]
+        _tpl_chiedi(isinstance(fq, dict) and set(fq) <= {"0", "1"}
+                    and all(isinstance(v, list) and len(v) == n_fasce and all(_ok_num(x) and x >= 0 for x in v) for v in fq.values()),
+                    "frequenze " + lid)
+        nd = l.get("nd", {})   # date senza dati ("assente") o incerte ("incerto"), mai anche in k
+        _tpl_chiedi(isinstance(nd, dict) and set(nd) <= set(man["date"]) and not set(nd) & set(k)
+                    and all(v in ("assente", "incerto") for v in nd.values()), "nd " + lid)
+        # fq e' {} anche con i percorsi se il giorno delle frequenze e' in nd: allora g non si confronta
+        senza_fq = not fq and man["frequenze"]["giorno"] in nd
+        _tpl_chiedi(isinstance(l["g"], list) and (senza_fq or len(l["g"]) == len(fq)) and all(_tpl_flat(f) for f in l["g"]), "geometria " + lid)
+        riga = {"id": lid, "t": l["t"], "s": list(l["s"]), "n": l["n"], "a": l["a"], "fo": l["fo"], "c": l["c"],
+                "k": {x: k[x] for x in man["date"] if x in k}, "fq": {x: list(fq[x]) for x in sorted(fq)},
+                "g": [list(f) for f in l["g"]]}
+        if nd:
+            riga["nd"] = {x: nd[x] for x in man["date"] if x in nd}
+        ni = l.get("ni", {})   # notti incerte: giorno -> [minuto di fine, motivo]
+        _tpl_chiedi(isinstance(ni, dict) and set(ni) <= set(man["date"]) and all(
+            isinstance(v, list) and len(v) == 2 and _ok_int(v[0]) and 0 < v[0] <= 2880 and v[1] in TPL_MOTIVI_NOTTE for v in ni.values()), "ni " + lid)
+        if ni:
+            riga["ni"] = {x: list(ni[x]) for x in man["date"] if x in ni}
+        if "sg" in l:   # la sigla da mostrare quando non e' l'id (Metromare, Roma-Viterbo)
+            _tpl_chiedi(_ok_str(l["sg"]) and l["sg"].strip() and len(l["sg"]) <= 40, "sigla " + lid)
+            riga["sg"] = l["sg"]
+        if "dal" in l:   # nessuna corsa nelle 8 date: la prima e' in questa data
+            _tpl_chiedi(_tpl_data(l["dal"]) and not k and l["dal"] >= man["date"][0], "dal " + lid)
+            riga["dal"] = l["dal"]
+        linee.append(riga)
+    _tpl_chiedi(linee, "nessuna linea")
+    return {"v": TPL_VERSIONE, "rif": d["rif"], **({"gen": man["gen"]} if "gen" in man else {}), "date": list(man["date"]), "l": linee}
+
+
+def _tpl_fermate_pulito(d, man, n_linee):
+    # fermate.json: [id, nome, lat e lon in 1e-5 gradi, indici delle linee, maschera dei tipi,
+    # passaggi all'ora per fascia]. Elementi in piu' in coda a una riga non si copiano.
+    _tpl_chiedi(isinstance(d, dict) and d.get("v") == TPL_VERSIONE and d["rif"] == man["rif"] and d.get("gen") == man.get("gen"), "testata di fermate.json")
+    n_fasce = len(man["frequenze"]["fasce"])
+    fermate, visti = [], set()
+    for r in d["f"]:
+        _tpl_chiedi(isinstance(r, list) and len(r) >= 7, "riga fermata")
+        palina, nome, lat, lon, linee, maschera, passaggi = r[:7]
+        _tpl_chiedi(_ok_str(palina) and _RE_ID_FERMATA.match(palina) and palina not in visti, "id fermata")
+        visti.add(palina)
+        _tpl_chiedi(_ok_str(nome) and nome.strip(), "nome " + palina)
+        # dentro un rettangolo largo attorno a Roma (il feed ha anche capolinea fuori comune)
+        _tpl_chiedi(_ok_int(lat) and _ok_int(lon) and 4100000 <= lat <= 4300000 and 1150000 <= lon <= 1350000, "posizione " + palina)
+        _tpl_chiedi(isinstance(linee, list) and all(_ok_int(x) and 0 <= x < n_linee for x in linee)
+                    and all(linee[i] < linee[i + 1] for i in range(len(linee) - 1)), "linee " + palina)
+        _tpl_chiedi(_ok_int(maschera) and 0 <= maschera <= TPL_MASCHERA_MAX, "maschera " + palina)
+        _tpl_chiedi(isinstance(passaggi, list) and len(passaggi) == n_fasce and all(_ok_num(x) and x >= 0 for x in passaggi),
+                    "passaggi " + palina)
+        fermate.append([palina, nome, lat, lon, list(linee), maschera, list(passaggi)])
+    _tpl_chiedi(fermate, "nessuna fermata")
+    return {"v": TPL_VERSIONE, "rif": d["rif"], **({"gen": man["gen"]} if "gen" in man else {}), "f": fermate}, visti
+
+
+def _tpl_linea_pulita(d, riga, man, fermate):
+    # linee/<id>.json: percorsi (fermate in ordine, metri, timepoint, geometria), blocchi di orario
+    # ([percorso, partenza in minuti, minuti fra un timepoint e il successivo...]) e data -> blocco.
+    # Le corse di ogni data devono essere quelle che linee.json conta in k.
+    id_linea = riga["id"]
+    _tpl_chiedi(isinstance(d, dict) and d.get("v") == TPL_VERSIONE and d["id"] == id_linea and d["rif"] == man["rif"]
+                and d.get("gen") == man.get("gen"), "testata")
+    percorsi = []
+    for p in d["p"]:
+        f, m, tp = p["f"], p["m"], p["tp"]
+        _tpl_chiedi(_ok_int(p["d"]) and p["d"] in (0, 1) and _ok_str(p["h"]), "direzione")
+        # un percorso puo' avere una fermata sola (un frammento della notte, o il tratto Cotral di una
+        # fermata dentro Roma: tp [0], m [0])
+        _tpl_chiedi(isinstance(f, list) and len(f) >= 1
+                    and all(_ok_str(x) and x in fermate for x in f), "fermate del percorso")
+        _tpl_chiedi(isinstance(m, list) and len(m) == len(f) and all(_ok_int(x) and x >= 0 for x in m)
+                    and m[0] == 0 and all(m[i] <= m[i + 1] for i in range(len(m) - 1)), "metri del percorso")
+        _tpl_chiedi(isinstance(tp, list) and len(tp) >= min(2, len(f)) and all(_ok_int(x) for x in tp) and tp[0] == 0
+                    and tp[-1] == len(f) - 1 and all(tp[i] < tp[i + 1] for i in range(len(tp) - 1)), "timepoint")
+        _tpl_chiedi(_tpl_flat(p["g"]), "geometria del percorso")
+        uscita = {"d": p["d"], "h": p["h"], "f": list(f), "m": list(m), "tp": list(tp), "g": list(p["g"])}
+        if "ap" in p:   # tratto aperto: [arriva da prima, prosegue dopo], solo con almeno un 1
+            ap = p["ap"]
+            _tpl_chiedi(isinstance(ap, list) and len(ap) == 2 and all(_ok_int(x) and x in (0, 1) for x in ap) and 1 in ap, "ap")
+            uscita["ap"] = list(ap)
+        percorsi.append(uscita)
+    # una linea senza corse nel feed puo' non avere percorsi (fq vuoto in linee.json)
+    _tpl_chiedi(percorsi or not riga["fq"], "nessun percorso")
+    nd = riga.get("nd", {})
+    _tpl_chiedi({str(p["d"]) for p in percorsi} == set(riga["fq"]) or (not riga["fq"] and man["frequenze"]["giorno"] in nd),
+                "direzioni dei percorsi diverse da fq")
+    _tpl_chiedi(d.get("nd", {}) == nd, "nd diverso da linee.json")
+    _tpl_chiedi(d.get("ni", {}) == riga.get("ni", {}), "ni diverso da linee.json")
+    blocchi = []
+    _tpl_chiedi(isinstance(d["b"], list), "blocchi")
+    for righe in d["b"]:
+        _tpl_chiedi(isinstance(righe, list) and righe, "blocco")
+        prima = -1
+        for c in righe:
+            _tpl_chiedi(isinstance(c, list) and len(c) >= 2 and all(_ok_int(x) and x >= 0 for x in c), "corsa")
+            _tpl_chiedi(c[0] < len(percorsi) and len(c) == 1 + len(percorsi[c[0]]["tp"]) and c[1] < 48 * 60, "corsa")
+            _tpl_chiedi(c[1] >= prima, "corse fuori ordine")
+            prima = c[1]
+        blocchi.append([list(c) for c in righe])
+    bd = d["bd"]
+    _tpl_chiedi(isinstance(bd, dict) and set(bd) == set(riga["k"]), "date dei blocchi diverse da k")
+    _tpl_chiedi(all(_ok_int(i) and 0 <= i < len(blocchi) and len(blocchi[i]) == riga["k"][x] for x, i in bd.items()),
+                "blocco di una data")
+    _tpl_chiedi(set(bd.values()) == set(range(len(blocchi))), "blocchi senza data")
+    return {"v": TPL_VERSIONE, "id": id_linea, "rif": d["rif"], **({"gen": man["gen"]} if "gen" in man else {}), "p": percorsi, "b": blocchi,
+            "bd": {x: bd[x] for x in man["date"] if x in bd}, **({"nd": dict(nd)} if nd else {}),
+            **({"ni": dict(riga["ni"])} if riga.get("ni") else {})}
+
+
+def prepara_rete_sito(cartella=None):
+    # Linee e fermate raggruppate per il sito (tpl/rete.json), dai file di data/tpl/. Ritorna il dict da
+    # scrivere; ValueError col motivo se un file non e' come FORMATO.md lo descrive.
+    cartella = cartella or TPL_SRC
+    man = json.loads((cartella / "manifest.json").read_text(encoding="utf-8"))
+    dl = json.loads((cartella / "linee.json").read_text(encoding="utf-8"))
+    df = json.loads((cartella / "fermate.json").read_text(encoding="utf-8"))
+    _tpl_chiedi(man.get("v") == 2 and dl.get("v") == 2 and df.get("v") == 2, "versione dei dati (attesa 2)")
+    _tpl_chiedi(dl.get("gen") == man.get("gen") and df.get("gen") == man.get("gen"), "linee e fermate di un'altra generazione")
+    _tpl_chiedi(_tpl_data(man.get("rif")) and _ok_str(man.get("generato")) and _RE_GENERATO.match(man["generato"]), "rif o generato")
+    feed = {}
+    for k, f in man["feed"].items():
+        _tpl_chiedi(_RE_FEED.match(k) and _tpl_testo(f.get("nome"), 60) and _tpl_testo(f.get("fonte"), 400)
+                    and _tpl_testo(f.get("licenza"), 60) and _ok_str(f.get("pagina")) and _RE_HTTPS_TPL.match(f["pagina"])
+                    and _tpl_data(f.get("data")), "feed " + k)
+        feed[k] = {"nome": f["nome"], "fonte": f["fonte"], "licenza": f["licenza"], "pagina": f["pagina"], "data": f["data"]}
+    # Le linee: tutte quelle con corse nella finestra o dopo (k o dal). Le altre non passano: fuori.
+    linee, nuovo = [], {}
+    for i, l in enumerate(dl["l"]):
+        _tpl_chiedi(isinstance(l, dict) and _ok_str(l.get("id")) and _RE_ID_LINEA.match(l["id"]), "id di linea")
+        _tpl_chiedi(l.get("t") in ("metro", "tram", "bus", "cotral", "treno") and l.get("fo") in feed, "tipo o feed di " + l["id"])
+        if not l.get("k") and not l.get("dal"):
+            continue
+        _tpl_chiedi(_tpl_testo(l.get("n"), 160) and isinstance(l.get("a"), str) and _RE_COLORE.match(l.get("c", "")), "linea " + l["id"])
+        g = l.get("g") or []
+        _tpl_chiedi(isinstance(g, list) and all(_ok_flat(x) for x in g), "tracciato di " + l["id"])
+        nuovo[i] = len(linee)
+        y = {"id": l["id"], "k": _tpl_categoria(l), "sg": l.get("sg") or "", "n": l["n"], "a": l["a"], "fo": l["fo"],
+             "c": l.get("c", "").upper(), "g": g}
+        if l.get("dal"):
+            y["dal"] = l["dal"]
+        linee.append(y)
+    # Le ferrovie di OpenStreetMap (senza orari): una linea con la gemella con orari (stesso id) le presta
+    # colore, stato e pagina ufficiale; le altre entrano come linee (tipo treno), con le loro stazioni.
+    fe_path = cartella / "ferrovie.json"
+    ferrovie, stazioni = None, []
+    if fe_path.exists():
+        fe = json.loads(fe_path.read_text(encoding="utf-8"))
+        _tpl_chiedi(fe.get("v") == 1 and _tpl_testo(fe.get("fonte"), 300) and _tpl_data(fe.get("estratto")), "ferrovie.json")
+        ferrovie = {"fonte": fe["fonte"], "estratto": fe["estratto"]}
+        per_id = {l["id"]: l for l in linee}
+        fer_indice = {}
+        for fl in fe["linee"]:
+            _tpl_chiedi(_RE_ID_LINEA.match(str(fl.get("id"))) and fl.get("stato") in FERROVIE_STATI
+                        and _RE_COLORE.match(fl.get("colore") or "") and _tpl_testo(fl.get("nome"), 160), "ferrovia " + str(fl.get("id")))
+            url = fl.get("orario") if _ok_str(fl.get("orario")) and _RE_HTTPS_TPL.match(fl["orario"]) else ""
+            gemella = per_id.get(fl["id"])
+            if gemella:
+                if not gemella["c"]:
+                    gemella["c"] = (fl.get("colore") or "").upper()
+                if url:
+                    gemella["url"] = url
+                fer_indice[fl["id"]] = None
+                continue
+            g = fl.get("g") or []
+            _tpl_chiedi(isinstance(g, list) and all(_ok_flat(x) for x in g), "tracciato di " + fl["id"])
+            y = {"id": fl["id"], "k": "treno", "sg": str(fl.get("sigla") or ""), "n": fl["nome"].replace(" - ", " / "),
+                 "a": str(fl.get("gestore") or ""), "fo": "", "c": (fl.get("colore") or "").upper(), "g": g}
+            if fl["stato"] != "attiva":
+                y["st"] = fl["stato"]
+                if _tpl_testo(fl.get("nota"), 300):
+                    y["nota"] = fl["nota"]
+            if url:
+                y["url"] = url
+            fer_indice[fl["id"]] = len(linee)
+            linee.append(y)
+        for st in fe["stazioni"]:
+            ls = [fer_indice[x] for x in st.get("linee", []) if fer_indice.get(x) is not None]
+            if not ls:
+                continue   # servita solo da linee con orari: ci sono gia' le fermate del feed
+            _tpl_chiedi(_tpl_testo(st.get("nome"), 120) and _ok_num(st.get("lat")) and _ok_num(st.get("lon"))
+                        and st.get("stato") in FERROVIE_STATI, "stazione " + str(st.get("id")))
+            stazioni.append(st)
+            st["_ls"] = sorted(set(ls))
+    # Le fermate del feed, raggruppate per nome e vicinanza.
+    righe = df["f"]
+    punti = [(r[2] / 1e5, r[3] / 1e5) for r in righe]
+    for r in righe:
+        _tpl_chiedi(isinstance(r, list) and len(r) >= 5 and _RE_ID_FERMATA.match(str(r[0])) and _tpl_testo(r[1], 120)
+                    and _ok_int(r[2]) and _ok_int(r[3]), "fermata " + str(r[0]))
+    dest = _tpl_destinazioni(cartella, dl["l"], man.get("gen"))
+    gruppi = _tpl_gruppi(punti, [_tpl_norm_nome(r[1]) for r in righe], TPL_STESSA_FERMATA_M)
+    fermate = []
+    for gr in gruppi:
+        passa = {}
+        for i in gr:
+            r = righe[i]
+            for lv in r[4]:
+                if lv not in nuovo:
+                    continue
+                lista = passa.setdefault(nuovo[lv], [])
+                for h in dest.get((r[0], lv), []):
+                    if h not in lista:
+                        lista.append(h)
+        if not passa:
+            continue
+        nomi = {}
+        for i in gr:
+            nomi[righe[i][1]] = nomi.get(righe[i][1], 0) + 1
+        nome = sorted(nomi.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+        lat = round(sum(punti[i][0] for i in gr) / len(gr) * 1e5)
+        lon = round(sum(punti[i][1] for i in gr) / len(gr) * 1e5)
+        ls = [[li, " · ".join(passa[li][:TPL_DESTINAZIONI_MAX])] for li in sorted(passa)]
+        fermate.append([nome, lat, lon, [str(righe[i][0]) for i in gr], ls])
+    for st in stazioni:
+        ls = []
+        for li in st["_ls"]:
+            capi = linee[li]["n"].split(" / ")
+            ls.append([li, " · ".join(capi[:TPL_DESTINAZIONI_MAX])])
+        riga = [st["nome"], round(st["lat"] * 1e5), round(st["lon"] * 1e5), [str(st["id"])], ls, 1]
+        if st["stato"] != "attiva":
+            riga.append(st["stato"])
+        fermate.append(riga)
+    return {"v": TPL_VERSIONE_RETE, "rif": man["rif"], "gen": man["gen"], "generato": man["generato"],
+            "feed": feed, "ferrovie": ferrovie, "l": linee, "f": fermate}
+
+
+def tpl_orari_sito(cartella=None, rete=None):
+    # Gli orari per il sito: (manifest pulito, {id: file di linea pulito}), oppure (None, motivo) quando non
+    # possono uscire senza mischiare generazioni: un file di linea manca, o ha un gen (o un rif) diverso dal
+    # manifest, o il manifest non e' della generazione di rete.json. Un file della generazione giusta ma
+    # fatto male e' un errore (ValueError col motivo): il build si ferma, come per gli altri dati.
+    cartella = cartella or TPL_SRC
+    man_grezzo = json.loads((cartella / "manifest.json").read_text(encoding="utf-8"))
+    gen, rif = man_grezzo.get("gen"), man_grezzo.get("rif")
+    if not (isinstance(gen, str) and re.match(r"^\d{14}$", gen)):
+        return None, "manifest.json senza gen"
+    if rete is not None and (rete.get("gen") != gen or rete.get("rif") != rif):
+        return None, "rete.json (gen " + str(rete.get("gen")) + ") e manifest.json (gen " + gen + ") di generazioni diverse"
+    dl = json.loads((cartella / "linee.json").read_text(encoding="utf-8"))
+    grezzi = {}
+    for l in dl.get("l", []):
+        f = cartella / "linee" / (str(l.get("id")) + ".json")
+        if not f.exists():
+            return None, "manca il file della linea " + str(l.get("id"))
+        d = json.loads(f.read_text(encoding="utf-8"))
+        if not isinstance(d, dict) or d.get("gen") != gen or d.get("rif") != rif:
+            return None, ("il file della linea " + str(l.get("id")) + " e' della generazione " + str(d.get("gen") if isinstance(d, dict) else None)
+                          + ", il manifest della " + gen)
+        grezzi[l["id"]] = d
+    man = _tpl_manifest_pulito(man_grezzo)
+    linee = _tpl_linee_pulito(dl, man)
+    _, paline = _tpl_fermate_pulito(json.loads((cartella / "fermate.json").read_text(encoding="utf-8")), man, len(linee["l"]))
+    file_linee = {}
+    for l in linee["l"]:
+        try:
+            file_linee[l["id"]] = _tpl_linea_pulita(grezzi[l["id"]], l, man, paline)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("linea " + l["id"] + ": " + str(exc))
+    return man, file_linee
+
+
+def copia_tpl():
+    # dist/tpl/ da zero: rete.json (prepara_rete_sito), poi manifest.json e linee/<id>.json se sono tutti
+    # della generazione di rete.json (altrimenti niente orari e un avviso); l'indice lo aggiunge
+    # copia_indice_trasporti. Senza data/tpl/ la lente non si offre. Ritorna (hash di tutti i file usciti,
+    # orari si'/no), (None, False) senza dati.
+    if TPL_OUT.is_dir():
+        shutil.rmtree(TPL_OUT)
+    if not (TPL_SRC / "manifest.json").exists():
+        print("ATTENZIONE: manca " + str(TPL_SRC / "manifest.json") + " (python3 prepara_gtfs.py): la mappa esce senza la lente Trasporti.")
+        return None, False
+    try:
+        rete = prepara_rete_sito()
+        man, file_linee = tpl_orari_sito(rete=rete)
+    except (KeyError, TypeError, ValueError, IndexError, json.JSONDecodeError) as exc:
+        raise SystemExit("Errore: data/tpl/ non valido per la lente Trasporti (" + str(exc) + ").")
+    TPL_OUT.mkdir(parents=True, exist_ok=True)
+    TPL_RETE_OUT.write_text(json.dumps(rete, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+    if TPL_RETE_OUT.stat().st_size > 4_000_000:
+        raise SystemExit("Errore: " + str(TPL_RETE_OUT) + " pesa piu' di 4 MB.")
+    scritti = [TPL_RETE_OUT]
+    if man is not None:
+        TPL_LINEE_OUT.mkdir()
+        TPL_MANIFEST_OUT.write_text(json.dumps(man, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+        scritti.append(TPL_MANIFEST_OUT)
+        for id_linea, dati in file_linee.items():
+            f = TPL_LINEE_OUT / (id_linea + ".json")
+            f.write_text(json.dumps(dati, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+            if f.stat().st_size > 2_000_000:
+                raise SystemExit("Errore: " + str(f) + " pesa piu' di 2 MB.")
+            scritti.append(f)
+    else:
+        print("ATTENZIONE: orari dei trasporti fuori dal sito (" + file_linee + "): la lente esce con rete e fermate,"
+              " senza orari. Rifai i dati con prepara_gtfs.py (o aggiorna_trasporti.py --aggiorna-copia) e ricostruisci.")
+    for f in scritti:
+        if check_zero_footprint(f, strade=True) != 0:
+            shutil.rmtree(TPL_OUT)
+            raise SystemExit("Errore: il gate ha trovato footprint in " + str(f) + ". Build FALLITA.")
+    peso = sum(f.stat().st_size for f in scritti)
+    print("Trasporti: " + str(len(rete["l"])) + " linee, " + str(len(rete["f"])) + " fermate raggruppate, gen " + rete["gen"]
+          + (", orari di " + str(len(file_linee)) + " linee (date " + man["date"][0] + " - " + man["date"][-1] + ")" if man else ", senza orari")
+          + ", " + str(len(scritti)) + " file (" + str(round(peso / 1e6, 1)) + " MB), gate OK.")
+    return hash_corto(scritti), man is not None
 
 
 def _intero(x):
@@ -1686,6 +2346,1017 @@ def costruisci_pagina_ciclabili(produzione=False, versione_biciplan=None):
     print("Pagina delle ciclabili: scritta " + str(CICLABILI_PAGINA_OUT) + " (" + str(len(output)) + " caratteri), gate OK.")
 
 
+INDICE_TRASPORTI_NEL_RILASCIO = True
+INDICE_TP_SRC = TPL_SRC / "indice.json"
+INDICE_TP_OUT = TPL_OUT / "indice.json"
+TRASPORTI_TEMPLATE_PATH = SCRIPT_DIR / "trasporti.template.html"
+TRASPORTI_OUT = DIST_DIR / "trasporti" / "index.html"
+# Anteprima social propria, facoltativa (come og-15-minuti.png); senza, la pagina usa og.png.
+OG_TP_SRC = SCRIPT_DIR / "brand" / "og-trasporti.png"
+OG_TP_OUT = DIST_DIR / "og-trasporti.png"
+MARKER_TP_PAGINA = ("<!--<<TP_TESTATA>>-->", "<!--<<TP_AVVERTENZA>>-->", "<!--<<TP_MAPPA>>-->", "<!--<<TP_LEGENDA>>-->",
+                    "<!--<<TP_CLASSIFICA>>-->", "<!--<<TP_METODO>>-->", "<!--<<TP_TUTTE>>-->", "<!--<<TP_LIMITI>>-->",
+                    "<!--<<TP_FONTI>>-->", "/*<<TP_AREE>>*/")
+TP_STATI = ("misurata", "non_misurata", "dati_in_dubbio")
+TP_NOMI_TIPO = {"bus": "autobus", "tram": "tram", "cotral": "Cotral", "metro": "metro", "treno": "treno"}
+TP_DELLA = {"metro": "della metro", "treno": "di un treno", "tram": "del tram", "bus": "di un autobus"}
+TP_TIPI_AREA = {"QUARTIERE": "quartieri", "RIONE": "rioni", "ZONA FUNZIONALE": "zone funzionali"}
+TP_LICENZE = {"CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/deed.it",
+              "CC BY 4.0": "https://creativecommons.org/licenses/by/4.0/deed.it"}
+# Classi della mappetta per le aree misurate del confronto: (classe, quota minima esclusa, etichetta).
+# Il colore va dal chiaro (tutti i residenti serviti) allo scuro (meno della meta').
+TP_CLASSI = (("c0", None, "Tutti i residenti"), ("c1", 0.9, "Oltre il 90%"), ("c2", 0.75, "Dal 75 al 90%"),
+             ("c3", 0.5, "Dal 50 al 75%"), ("c4", -1, "Meno del 50%"))
+_TP_MESI = ("gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre",
+            "ottobre", "novembre", "dicembre")
+_TP_GIORNI = ("lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica")
+_RE_TP_TIPO = re.compile(r"^[a-z][a-z0-9-]{0,19}$")
+
+
+def indice_trasporti_acceso():
+    # L'interruttore: la variabile d'ambiente vince sulla costante ("1" acceso, "0" spento).
+    v = os.environ.get("MAPPA_INDICE_TRASPORTI", "").strip().lower()
+    if not v:
+        return bool(INDICE_TRASPORTI_NEL_RILASCIO)
+    if v in ("1", "si", "on", "true"):
+        return True
+    if v in ("0", "no", "off", "false"):
+        return False
+    raise SystemExit("Errore: MAPPA_INDICE_TRASPORTI vale 1 (acceso) o 0 (spento), non " + repr(v) + ".")
+
+
+def _itp(cond, cosa):
+    if not cond:
+        raise ValueError(cosa)
+
+
+def _itp_int(x, minimo=0):
+    return _ok_int(x) and x >= minimo
+
+
+def _itp_quota(x):
+    return _ok_num(x) and 0 <= x <= 1
+
+
+def _itp_testo(x, massimo=400):
+    return isinstance(x, str) and x.strip() != "" and len(x) <= massimo
+
+
+def _itp_conte(d, numeri=_itp_int):
+    return isinstance(d, dict) and all(isinstance(k, str) and _RE_TP_TIPO.match(k) and numeri(v) for k, v in d.items())
+
+
+def _itp_riga(r, aree, coda, varianti=None):
+    # Una riga di classifica (persone al centinaio). coda: "ferro_sotto_soglia" (meno servite e al
+    # limite, con quota, serviti e varianti) o "treni_senza_orari" (non misurate, senza numeri di servizio).
+    _itp(isinstance(r, dict) and r.get("codice") in aree, "riga: codice " + str(r.get("codice") if isinstance(r, dict) else r))
+    a = aree[r["codice"]]
+    _itp(_itp_testo(r.get("nome"), 80) and isinstance(r.get("municipio"), str) and _RE_MUNICIPIO.match(r["municipio"]),
+         "riga " + r["codice"] + ": nome o municipio")
+    _itp(_itp_int(r.get("abitanti")), "riga " + r["codice"] + ": abitanti")
+    _itp(isinstance(r.get(coda), list) and r[coda] == a.get(coda, []), "riga " + r["codice"] + ": " + coda)
+    out = {"codice": r["codice"], "nome": r["nome"].strip(), "municipio": r["municipio"], "abitanti": r["abitanti"]}
+    if coda == "treni_senza_orari":
+        _itp(not any(k in r for k in ("quota", "serviti", "non_serviti")), "riga " + r["codice"] + ": numeri di servizio di una non misurata")
+    else:
+        _itp(_itp_int(r.get("serviti")) and _itp_int(r.get("non_serviti")), "riga " + r["codice"] + ": persone")
+        _itp(_itp_quota(r.get("quota")) and r["quota"] == a["quota"], "riga " + r["codice"] + ": quota diversa dall'area")
+        _itp(_itp_int(r.get("varianti"), 1) and r["varianti"] <= varianti and r["varianti"] == a.get("varianti_meno_servite"),
+             "riga " + r["codice"] + ": varianti")
+        out.update(serviti=r["serviti"], non_serviti=r["non_serviti"], quota=r["quota"], varianti=r["varianti"])
+    out[coda] = r[coda]
+    return out
+
+
+def _indice_tp_area(a, tipi, varianti):
+    _itp(isinstance(a, dict), "forma")
+    _itp(a.get("stato") in TP_STATI, "stato")
+    _itp(_itp_int(a.get("abitanti")), "abitanti")
+    if a["stato"] != "misurata":
+        # fuori dal confronto: il file non pubblica quanti sono serviti (e il build lo controlla)
+        _itp(a.get("serviti") is None and a.get("quota") is None, "quota o serviti di un'area fuori dal confronto")
+    else:
+        _itp(_itp_int(a.get("serviti")) and a["serviti"] <= a["abitanti"], "serviti")
+        if a["abitanti"] == 0:
+            _itp(a.get("quota") is None, "quota senza abitanti")
+        else:
+            _itp(_itp_quota(a.get("quota")) and abs(a["quota"] - a["serviti"] / a["abitanti"]) <= 0.0001, "quota")
+    for k in ("fermate", "linee"):
+        _itp(_itp_conte(a.get(k)) and set(a[k]) <= set(tipi), k)
+    _itp(_itp_int(a.get("linee_senza_corse", 1), 1), "linee_senza_corse")
+    _itp(_itp_int(a.get("fermate_totale")) and _itp_int(a.get("fermate_frequenti"))
+         and a["fermate_frequenti"] <= a["fermate_totale"], "fermate_totale o fermate_frequenti")
+    _itp(_itp_int(a["fermate_totale"], 1) or not a["fermate"], "fermate senza totale")
+    _itp(_ok_num(a.get("corse_ora")) and a["corse_ora"] >= 0, "corse_ora")
+    _itp(_itp_conte(a.get("corse_ora_tipo"), lambda v: _ok_num(v) and v >= 0), "corse_ora_tipo")
+    st = a.get("stazioni")
+    _itp(isinstance(st, dict) and set(st) == {"metro", "tram", "treno"} and all(_itp_int(v) for v in st.values()), "stazioni")
+    ns = a.get("nomi_stazioni")
+    _itp(isinstance(ns, dict) and all(isinstance(k, str) and _RE_TP_TIPO.match(k) and isinstance(v, list) and v
+                                      and all(_itp_testo(x, 80) for x in v) for k, v in ns.items()), "nomi_stazioni")
+    out = {"abitanti": a["abitanti"], "serviti": a["serviti"], "quota": a["quota"], "fermate": dict(a["fermate"]),
+           "fermate_totale": a["fermate_totale"], "fermate_frequenti": a["fermate_frequenti"],
+           "linee": dict(a["linee"]), "corse_ora": a["corse_ora"], "corse_ora_tipo": dict(a["corse_ora_tipo"]),
+           "stazioni": dict(st), "nomi_stazioni": {k: list(v) for k, v in ns.items()}, "stato": a["stato"]}
+    if "linee_senza_corse" in a:
+        out["linee_senza_corse"] = a["linee_senza_corse"]
+    if "treni_senza_orari" in a:
+        t = a["treni_senza_orari"]
+        _itp(isinstance(t, list) and t and all(isinstance(x, dict) and set(x) == {"stazione", "linee", "residenti"}
+                                                and _itp_testo(x["stazione"], 80) and isinstance(x["linee"], list)
+                                                and x["linee"] and all(_itp_testo(s, 30) for s in x["linee"])
+                                                and _itp_int(x["residenti"]) and x["residenti"] <= a["abitanti"] for x in t),
+             "treni_senza_orari")
+        r = a.get("residenti_treni_senza_orari")
+        _itp(_itp_int(r) and r <= a["abitanti"] and r >= max(x["residenti"] for x in t), "residenti_treni_senza_orari")
+        out["treni_senza_orari"] = [{"stazione": x["stazione"], "linee": list(x["linee"]), "residenti": x["residenti"]} for x in t]
+        out["residenti_treni_senza_orari"] = r
+    else:
+        _itp("residenti_treni_senza_orari" not in a, "residenti_treni_senza_orari senza treni_senza_orari")
+    _itp(a["stato"] != "non_misurata" or "treni_senza_orari" in out, "non misurata senza treni senza orari")
+    if "ferro_sotto_soglia" in a:
+        f = a["ferro_sotto_soglia"]
+        _itp(isinstance(f, list) and f and all(
+            isinstance(x, dict) and set(x) == {"linea", "nome", "ogni_min", "stazione", "residenti"}
+            and isinstance(x["linea"], str) and _RE_ID_LINEA.match(x["linea"]) and _itp_testo(x["nome"], 40)
+            and _itp_int(x["ogni_min"], 1) and _itp_testo(x["stazione"], 80)
+            and _itp_int(x["residenti"]) and x["residenti"] <= a["abitanti"] for x in f), "ferro_sotto_soglia")
+        out["ferro_sotto_soglia"] = [{k: x[k] for k in ("linea", "nome", "ogni_min", "stazione", "residenti")} for x in f]
+    if "varianti_meno_servite" in a:
+        v = a["varianti_meno_servite"]
+        _itp(a["stato"] == "misurata" and _itp_int(v, 1) and v <= varianti, "varianti_meno_servite")
+        out["varianti_meno_servite"] = v
+    return out
+
+
+def _indice_tp_pulito(d, codici, man):
+    # Riscrive indice.json campo per campo (formato 3); ValueError col motivo. codici: le aree della
+    # mappa (le chiavi di "aree" devono essere proprio quelle); rif: il rif del manifest della lente.
+    # Restano fuori "definizione" (la frase la compone la pagina dai parametri) e "avvisi" (per chi
+    # mantiene i dati). Le aree fuori dal confronto non portano quota ne' serviti, anche qui.
+    _itp(isinstance(d, dict) and d.get("v") == 3, "v (attesa 3)")
+    _itp(_tpl_data(d.get("rif")), "rif")
+    # Stessa generazione della lente: gen (obbligatorio, 14 cifre), rif e generato uguali al manifest. Un
+    # indice calcolato su dati di prima, o senza gen, si rifiuta: va rifatto con prepara_indice_trasporti.py.
+    _itp(isinstance(d.get("gen"), str) and re.match(r"^\d{14}$", d["gen"]), "gen mancante o non valido")
+    if man is not None:
+        for k in ("gen", "rif", "generato"):
+            _itp(d.get(k) == man.get(k), k + " " + str(d.get(k)) + " diverso da quello del manifest (" + str(man.get(k))
+                 + "): indice calcolato su altri dati, rifallo con prepara_indice_trasporti.py")
+    _itp(_ok_str(d.get("generato")) and _RE_GENERATO.match(d["generato"]), "generato")
+    _itp(_tpl_data(d.get("giorno")) and isinstance(d.get("ripiego"), bool), "giorno o ripiego")
+    feed = d.get("feed")
+    _itp(isinstance(feed, dict) and feed, "feed")
+    feed_out = {}
+    for nome, f in feed.items():
+        _itp(isinstance(nome, str) and _RE_FEED.match(nome) and isinstance(f, dict) and _itp_testo(f.get("fonte"))
+             and _itp_testo(f.get("licenza"), 80) and _tpl_data(f.get("data")) and f.get("stato") in TPL_STATI_DATA,
+             "feed " + str(nome))
+        feed_out[nome] = {k: f[k] for k in ("fonte", "licenza", "data", "stato")}
+    fonti = d.get("fonti")
+    _itp(isinstance(fonti, dict) and all(_itp_testo(fonti.get(k)) for k in ("abitanti", "ferrovie", "aree")), "fonti")
+    p = d.get("parametri")
+    _itp(isinstance(p, dict), "parametri")
+    _itp(_itp_int(p.get("raggio_superficie_m"), 1) and _itp_int(p.get("raggio_ferro_m"), 1), "parametri: raggi")
+    _itp(_ok_num(p.get("passaggi_min")) and p["passaggi_min"] > 0, "parametri: passaggi_min")
+    fa = p.get("fascia")
+    _itp(isinstance(fa, list) and len(fa) == 2 and all(_ok_int(x) for x in fa) and 0 <= fa[0] < fa[1] <= 24, "parametri: fascia")
+    _itp(isinstance(p.get("tipi_ferro"), list) and all(isinstance(t, str) and _RE_TP_TIPO.match(t) for t in p["tipi_ferro"]),
+         "parametri: tipi_ferro")
+    _itp(isinstance(p.get("stazioni_per_verso"), bool), "parametri: stazioni_per_verso")
+    _itp(all(_ok_num(p.get(k)) and 0 <= p[k] <= 1 for k in ("quota_residenti_treno", "soglia_non_misurata")),
+         "parametri: quota_residenti_treno o soglia_non_misurata")
+    _itp(_itp_int(p.get("varianti"), 1) and _itp_int(p.get("stabilita_min"), 1) and p["stabilita_min"] <= p["varianti"],
+         "parametri: varianti o stabilita_min")
+    _itp(isinstance(p.get("tipi_classifica"), list) and p["tipi_classifica"]
+         and all(_itp_testo(t, 40) for t in p["tipi_classifica"]), "parametri: tipi_classifica")
+    _itp(_itp_int(p.get("abitanti_min_classifica")), "parametri: abitanti_min_classifica")
+    _itp(all(_ok_num(p.get(k)) and p[k] >= 0 for k in ("area_vicina_m", "stessa_stazione_m")), "parametri: metri")
+    par = {k: p[k] for k in ("raggio_superficie_m", "raggio_ferro_m", "passaggi_min", "fascia", "tipi_ferro",
+                             "stazioni_per_verso", "quota_residenti_treno", "soglia_non_misurata", "stabilita_min",
+                             "varianti", "tipi_classifica", "abitanti_min_classifica", "area_vicina_m", "stessa_stazione_m")}
+    tipi = d.get("tipi")
+    _itp(isinstance(tipi, list) and tipi and len(set(tipi)) == len(tipi)
+         and all(isinstance(t, str) and _RE_TP_TIPO.match(t) for t in tipi), "tipi")
+    r = d.get("roma")
+    _itp(isinstance(r, dict) and _itp_int(r.get("abitanti"), 1) and _itp_int(r.get("serviti"))
+         and r["serviti"] <= r["abitanti"], "roma: abitanti o serviti")
+    _itp(_itp_quota(r.get("quota")) and abs(r["quota"] - r["serviti"] / r["abitanti"]) <= 0.0001, "roma: quota")
+    _itp(_itp_quota(r.get("quota_stazioni_altra_regola")), "roma: quota_stazioni_altra_regola")
+    pv = r.get("per_via")
+    _itp(isinstance(pv, dict) and all(_itp_quota(pv.get(k)) for k in ("superficie", "ferro", "solo_ferro")), "roma: per_via")
+    interi = ("abitanti_senza_area", "fermate", "fermate_frequenti", "fermate_senza_area", "stazioni_treno_attive",
+              "stazioni_treno_senza_area")
+    _itp(all(_itp_int(r.get(k)) for k in interi), "roma: conteggi")
+    pt = r.get("per_tipo")
+    _itp(isinstance(pt, dict) and set(pt) == set(tipi), "roma: per_tipo (un tipo per ognuno di tipi)")
+    per_tipo = {}
+    for t, x in pt.items():
+        chiave = "stazioni_sopra_soglia" if t in par["tipi_ferro"] else "fermate_sopra_soglia"
+        _itp(isinstance(x, dict) and set(x) == {chiave, "residenti_in_piu"} and _itp_int(x[chiave])
+             and _itp_int(x["residenti_in_piu"]) and x["residenti_in_piu"] <= r["serviti"], "roma: per_tipo " + t)
+        per_tipo[t] = {chiave: x[chiave], "residenti_in_piu": x["residenti_in_piu"]}
+    roma = {k: r[k] for k in ("abitanti", "serviti", "quota", "quota_stazioni_altra_regola") + interi}
+    roma["per_via"] = {k: pv[k] for k in ("superficie", "ferro", "solo_ferro")}
+    roma["per_tipo"] = per_tipo
+    sens = d.get("sensibilita")
+    ferro_presenti = [t for t in tipi if t in par["tipi_ferro"]]
+    _itp(isinstance(sens, list) and len(sens) == par["varianti"] and all(
+        isinstance(x, dict) and _itp_int(x.get("raggio_superficie_m"), 1) and _ok_num(x.get("passaggi_min"))
+        and x["passaggi_min"] > 0 and _itp_quota(x.get("quota")) and _itp_quota(x.get("quota_stazioni_base"))
+        and isinstance(x.get("stazioni_sopra_soglia"), dict) and set(x["stazioni_sopra_soglia"]) == set(ferro_presenti)
+        and all(_itp_int(v) for v in x["stazioni_sopra_soglia"].values()) for x in sens), "sensibilita")
+    base = [x for x in sens if x["raggio_superficie_m"] == par["raggio_superficie_m"] and x["passaggi_min"] == par["passaggi_min"]]
+    _itp(len(base) == 1 and base[0]["quota"] == roma["quota"] == base[0]["quota_stazioni_base"],
+         "sensibilita: la riga dei parametri manca o non torna con la quota di Roma")
+    _itp(all(base[0]["stazioni_sopra_soglia"][t] == per_tipo[t]["stazioni_sopra_soglia"] for t in ferro_presenti),
+         "sensibilita: stazioni sopra soglia della riga base diverse da per_tipo")
+    aree = d.get("aree")
+    _itp(isinstance(aree, dict) and (codici is None or set(aree) == set(codici)), "aree: non sono le aree della mappa")
+    aree_out = {}
+    for cod, a in aree.items():
+        try:
+            aree_out[cod] = _indice_tp_area(a, tipi, par["varianti"])
+            q = par["quota_residenti_treno"]
+            _itp(all(x["residenti"] >= q * a["abitanti"] - 1e-9 for x in aree_out[cod].get("ferro_sotto_soglia", []))
+                 and aree_out[cod].get("residenti_treni_senza_orari", a["abitanti"]) >= q * a["abitanti"] - 1e-9,
+                 "residenti sotto quota_residenti_treno")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("area " + str(cod) + ": " + str(exc))
+    c = d.get("classifica")
+    _itp(isinstance(c, dict), "classifica")
+    co = c.get("conteggi")
+    chiavi_co = ("ammesse", "misurate", "non_misurate", "dati_in_dubbio", "tutte_servite", "oltre_90")
+    _itp(isinstance(co, dict) and set(co) == set(chiavi_co) and all(_itp_int(co[k]) for k in chiavi_co), "classifica: conteggi")
+    amm = c.get("ammesse")
+    _itp(isinstance(amm, list) and len(amm) == co["ammesse"], "classifica: ammesse")
+    for x in amm:
+        _itp(isinstance(x, list) and len(x) == 3 and x[0] in aree_out and x[1] == aree_out[x[0]]["quota"]
+             and x[2] == aree_out[x[0]]["stato"] and (x[1] is not None or x[2] != "misurata"),
+             "classifica: ammessa " + str(x)[:60])
+    _itp([x[0] for x in amm] == sorted(set(x[0] for x in amm)), "classifica: ammesse non in ordine di codice o doppie")
+    misurate = [x for x in amm if x[2] == "misurata"]
+    _itp(co["misurate"] == len(misurate) and co["non_misurate"] == sum(1 for x in amm if x[2] == "non_misurata")
+         and co["dati_in_dubbio"] == sum(1 for x in amm if x[2] == "dati_in_dubbio")
+         and co["tutte_servite"] == sum(1 for x in misurate if x[1] >= 1)
+         and co["oltre_90"] == sum(1 for x in misurate if x[1] > 0.9), "classifica: i conteggi non tornano con le ammesse")
+    ammesse = set(x[0] for x in amm)
+    liste = {}
+    for nome in ("meno_servite", "al_limite"):
+        righe = c.get(nome)
+        _itp(isinstance(righe, list), "classifica: " + nome)
+        liste[nome] = [_itp_riga(x, aree_out, "ferro_sotto_soglia", par["varianti"]) for x in righe]
+        _itp(all(x["codice"] in ammesse and aree_out[x["codice"]]["stato"] == "misurata" for x in liste[nome]),
+             "classifica: " + nome + " con un'area non ammessa o non misurata")
+        _itp([x["quota"] for x in liste[nome]] == sorted(x["quota"] for x in liste[nome]), "classifica: " + nome + " non in ordine")
+    _itp(all(x["varianti"] >= par["stabilita_min"] for x in liste["meno_servite"])
+         and all(x["varianti"] < par["stabilita_min"] for x in liste["al_limite"]), "classifica: varianti contro stabilita_min")
+    _itp(len(liste["meno_servite"]) + len(liste["al_limite"]) <= 10
+         and not set(x["codice"] for x in liste["meno_servite"]) & set(x["codice"] for x in liste["al_limite"]),
+         "classifica: meno_servite e al_limite")
+    nm = c.get("non_misurate")
+    _itp(isinstance(nm, list), "classifica: non_misurate")
+    nm_out = [_itp_riga(x, aree_out, "treni_senza_orari") for x in nm]
+    _itp(sorted(x["codice"] for x in nm_out) == sorted(x[0] for x in amm if x[2] == "non_misurata"),
+         "classifica: non_misurate diverse dalle ammesse non misurate")
+    av = d.get("avvisi_pagina")
+    _itp(isinstance(av, dict) and set(av) == {"feed_non_ok", "abitanti_fuori_aree"} and _itp_int(av["abitanti_fuori_aree"])
+         and isinstance(av["feed_non_ok"], list) and all(
+             isinstance(x, dict) and set(x) == {"feed", "stato"} and x["feed"] in feed_out and x["stato"] in TPL_STATI_DATA
+             and x["stato"] != "ok" for x in av["feed_non_ok"]), "avvisi_pagina")
+    return {"v": 3, "rif": d["rif"], "gen": d["gen"], "generato": d["generato"], "giorno": d["giorno"], "ripiego": d["ripiego"],
+            "feed": feed_out, "fonti": {k: fonti[k] for k in ("abitanti", "ferrovie", "aree")}, "parametri": par,
+            "tipi": list(tipi), "roma": roma,
+            "sensibilita": [{"raggio_superficie_m": x["raggio_superficie_m"], "passaggi_min": x["passaggi_min"],
+                             "quota": x["quota"], "quota_stazioni_base": x["quota_stazioni_base"],
+                             "stazioni_sopra_soglia": dict(x["stazioni_sopra_soglia"])} for x in sens],
+            "aree": aree_out,
+            "classifica": {"conteggi": {k: co[k] for k in chiavi_co}, "meno_servite": liste["meno_servite"],
+                           "al_limite": liste["al_limite"], "non_misurate": nm_out, "ammesse": [list(x) for x in amm]},
+            "avvisi_pagina": {"feed_non_ok": [dict(x) for x in av["feed_non_ok"]], "abitanti_fuori_aree": av["abitanti_fuori_aree"]}}
+
+
+def _tp_quartieri():
+    # Le aree della mappa (stessa whitelist e stessi accenti del bundle).
+    g = json.loads(leggi_input_obbligatorio(QUARTIERI_PATH))
+    return normalizza_denominazioni(whitelist_feature_collection(g, QUARTIERI_PROPERTIES_WHITELIST))
+
+
+def copia_indice_trasporti(versione_tpl):
+    # dist/tpl/indice.json e i dati per la pagina: {"versione": hash, "dati": indice pulito}, oppure
+    # None (interruttore spento, lente senza dati, file assente: il sito esce senza indice).
+    # copia_tpl() ha gia' ricreato dist/tpl/ da zero: qui non resta niente di un build precedente.
+    if INDICE_TP_OUT.exists():
+        INDICE_TP_OUT.unlink()
+    if not indice_trasporti_acceso():
+        print("Trasporti per area: spenti dall'interruttore (INDICE_TRASPORTI_NEL_RILASCIO / MAPPA_INDICE_TRASPORTI):"
+              " niente pagina /trasporti e niente riga nella scheda.")
+        return None
+    if not versione_tpl:
+        print("ATTENZIONE: senza la lente Trasporti escono senza la pagina /trasporti e senza la riga nella scheda.")
+        return None
+    if not INDICE_TP_SRC.exists():
+        print("ATTENZIONE: manca " + str(INDICE_TP_SRC) + " (python3 prepara_indice_trasporti.py): niente pagina "
+              "/trasporti e niente riga nella scheda.")
+        return None
+    try:
+        man = json.loads((TPL_SRC / "manifest.json").read_text(encoding="utf-8"))
+        codici = [f["properties"].get("codice") for f in _tp_quartieri()["features"]]
+        dati = _indice_tp_pulito(json.loads(INDICE_TP_SRC.read_text(encoding="utf-8")), codici, man)
+    except (KeyError, TypeError, ValueError, AttributeError, json.JSONDecodeError) as exc:
+        raise SystemExit("Errore: " + str(INDICE_TP_SRC) + " non valido (" + str(exc) + ").")
+    INDICE_TP_OUT.parent.mkdir(parents=True, exist_ok=True)
+    INDICE_TP_OUT.write_text(json.dumps(dati, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+    if check_zero_footprint(INDICE_TP_OUT, strade=True) != 0:
+        INDICE_TP_OUT.unlink()
+        raise SystemExit("Errore: il gate ha trovato footprint in " + str(INDICE_TP_OUT) + ". Build FALLITA.")
+    print("Trasporti per area: " + str(len(dati["aree"])) + " aree, quota di Roma " + _it(dati["roma"]["quota"] * 100, 1)
+          + "%, rif " + dati["rif"] + ", gate OK.")
+    return {"versione": hash_corto([INDICE_TP_OUT]), "dati": dati}
+
+
+
+# --- testi della pagina, tutti dai dati ---
+
+def _tp_data(s, giorno_settimana=False):
+    d = datetime.date.fromisoformat(s[:10])
+    testo = str(d.day) + " " + _TP_MESI[d.month - 1] + " " + str(d.year)
+    return (_TP_GIORNI[d.weekday()] + " " + testo) if giorno_settimana else testo
+
+
+def _tp_elenco(voci, cong="e"):
+    voci = list(voci)
+    return voci[0] if len(voci) == 1 else ", ".join(voci[:-1]) + " " + cong + " " + voci[-1]
+
+
+def _tp_pct(q):
+    # Quota a schermo, intera: mai "100%" se qualcuno manca, mai "0%" se qualcuno c'e'.
+    if q >= 1:
+        return "100%"
+    p = int(math.floor(q * 100 + 0.5))
+    if q > 0 and p == 0:
+        return "meno dell'1%"
+    return str(min(p, 99)) + "%"
+
+
+def _tp_maiuscola(s):
+    return s[:1].upper() + s[1:]
+
+
+def _tp_centinaio(x):
+    return int(math.floor(x / 100 + 0.5)) * 100
+
+
+def _tp_persone(x):
+    return "meno di 100" if 0 < x < 50 else _it(_tp_centinaio(x))
+
+
+def _tp_milioni(x):
+    if x >= 1e6:
+        return "circa " + _it(x / 1e6, 1).removesuffix(",0") + " milioni di persone"
+    return "circa " + _it(_tp_centinaio(x)) + " persone"
+
+
+def _tp_dove_passa(passaggi):
+    # "passa un mezzo almeno ogni 10 minuti" se 60 / passaggi e' intero, altrimenti i passaggi all'ora.
+    m = 60 / passaggi
+    if m == int(m):
+        return "passa un mezzo almeno ogni " + str(int(m)) + " minuti"
+    return "ci sono almeno " + _tp_numero(passaggi) + " passaggi all'ora"
+
+
+def _tp_art(prep, numero):
+    # Preposizione articolata davanti a un numero: "al 94%", ma "all'85%", "dell'1%", "l'11%".
+    vocale = numero.startswith("8") or re.match(r"^1{1,2}(,|%| |$)", numero) is not None
+    if not vocale:
+        return prep + " " + numero
+    return {"il": "l'", "al": "all'", "dal": "dall'", "del": "dell'"}[prep] + numero
+
+
+def _tp_numero(x):
+    return _it(x, 1).removesuffix(",0") if isinstance(x, float) else _it(x)
+
+
+def _tp_pct1(q):
+    # Quota con un decimale, con la stessa regola: mai "100,0%" se qualcuno manca, mai "0,0%" se c'e'.
+    if q >= 1:
+        return "100%"
+    s = _it(q * 100, 1)
+    if s == "100,0":
+        s = "99,9"
+    if q > 0 and s == "0,0":
+        return "meno dello 0,1%"
+    return s + "%"
+
+
+def _tp_su_cento(q):
+    # La frase del numero: "Circa 85 romani su 100"; mai "100 su 100" se qualcuno manca.
+    if q >= 1:
+        return "Tutti i romani", True
+    p = min(int(math.floor(q * 100 + 0.5)), 99)
+    if p == 0:
+        return ("Meno di un romano su 100", False) if q > 0 else ("Nessun romano", False)
+    return ("Circa un romano su 100", False) if p == 1 else ("Circa " + str(p) + " romani su 100", True)
+
+
+def _tp_quanti(n, uno, molti):
+    # "un'area non misurata" / "7 aree non misurate" / "nessuna"
+    return uno if n == 1 else _it(n) + " " + molti
+
+
+def _tp_nota_treno(a):
+    # Le linee su ferro con orari ma sotto soglia vicino all'area ("C'e' la Metromare (Vitinia), un treno
+    # ogni 15 minuti"): il file le tiene solo dove raggiungono parametri.quota_residenti_treno dei residenti.
+    return "; ".join("C'è la " + x["nome"] + " (" + x["stazione"] + "), un treno ogni " + str(x["ogni_min"]) + " minuti"
+                     for x in a.get("ferro_sotto_soglia", []))
+
+
+def _tp_ordine(d):
+    # i tipi nell'ordine di chi legge (autobus prima del tram), i tipi nuovi in coda
+    return lambda t: (list(TP_NOMI_TIPO).index(t) if t in TP_NOMI_TIPO else len(TP_NOMI_TIPO), d["tipi"].index(t))
+
+
+def _tp_tipi_che_servono(d, ferro):
+    # I tipi da nominare fra i mezzi che servono (roma.per_tipo): almeno una fermata o stazione sopra la
+    # soglia e residenti che senza quel tipo non sarebbero serviti. Per la superficie, se nessun tipo
+    # aggiunge residenti da solo (si coprono a vicenda), bastano le fermate sopra soglia.
+    pt, p = d["roma"]["per_tipo"], d["parametri"]
+    tipi = sorted((t for t in d["tipi"] if (t in p["tipi_ferro"]) == ferro), key=_tp_ordine(d))
+    sopra = lambda t: pt[t].get("stazioni_sopra_soglia", pt[t].get("fermate_sopra_soglia", 0)) > 0
+    scelti = [t for t in tipi if sopra(t) and pt[t]["residenti_in_piu"] > 0]
+    if not scelti and not ferro:
+        scelti = [t for t in tipi if sopra(t)]
+    return scelti
+
+
+def _tp_ferro_assenti(d):
+    # I tipi su ferro presenti nei dati ma senza nessuna stazione sopra la soglia ("treno", oggi).
+    pt, p = d["roma"]["per_tipo"], d["parametri"]
+    return [t for t in sorted(d["tipi"], key=_tp_ordine(d)) if t in p["tipi_ferro"] and pt[t].get("stazioni_sopra_soglia", 0) == 0]
+
+
+def _tp_dati_aperti(d):
+    return all(f["licenza"] in TP_LICENZE for f in d["feed"].values())
+
+
+def numeri_pagina_trasporti(d):
+    # I testi corti della pagina, segnaposto @@NOME@@ -> testo (poi html_escape).
+    p, r = d["parametri"], d["roma"]
+    fa = p["fascia"]
+    su_cento, _ = _tp_su_cento(r["quota"])
+    tipi_cl = _tp_elenco([TP_TIPI_AREA.get(t, t.lower()) for t in p["tipi_classifica"]])
+    n_dubbio = d["classifica"]["conteggi"]["dati_in_dubbio"]
+    return {
+        "SU_CENTO": su_cento,
+        "ABITANO": "abitano" if _tp_su_cento(r["quota"])[1] else "abita",
+        "DOVE_PASSA": _tp_dove_passa(p["passaggi_min"]),
+        "R_SUP": _it(p["raggio_superficie_m"]),
+        "ORA_DA": str(fa[0]),
+        "ORA_A": str(fa[1]),
+        "SU_DATI": "dati aperti" if _tp_dati_aperti(d) else "dati pubblicati dalle aziende di trasporto",
+        "TIPI_CLASSIFICA_MAIUSC": _tp_maiuscola(tipi_cl),
+        "ABITANTI_MIN": _it(p["abitanti_min_classifica"]),
+        "NOTA_DUBBIO": ("" if not n_dubbio else (("Manca un'area con gli abitanti stimati da ricontrollare, che resta"
+                                                   if n_dubbio == 1 else "Mancano " + _it(n_dubbio)
+                                                   + " aree con gli abitanti stimati da ricontrollare, che restano")
+                                                  + " fuori dal confronto")),
+    }
+
+
+def _tp_testata(d):
+    # Numero di testa, cosa vuol dire, da dove viene e quanto cambia con le soglie: HTML gia' pronto.
+    e = html_escape
+    p, r = d["parametri"], d["roma"]
+    fa = p["fascia"]
+    frase, plurale = _tp_su_cento(r["quota"])
+    sup = _tp_tipi_che_servono(d, False)
+    ferro = _tp_tipi_che_servono(d, True)
+    nome = lambda t: TP_NOMI_TIPO.get(t, t)
+    della = lambda t: TP_DELLA.get(t, "di " + t)
+    dei = {"metro": "della metro", "treno": "dei treni", "tram": "del tram"}
+    h = ('<p class="numero"><span class="n-grande">' + e(frase) + '</span> <span class="n-medio">'
+         + e(_tp_milioni(r["serviti"])) + "</span></p>")
+    sotto = (("abitano" if plurale else "abita") + " entro " + _it(p["raggio_superficie_m"]) + " metri in linea d'aria da"
+             " una fermata di " + _tp_elenco([nome(t) for t in sup], "o") + " dove " + _tp_dove_passa(p["passaggi_min"])
+             + " fra le " + str(fa[0]) + " e le " + str(fa[1]))
+    if ferro:
+        sotto += (", oppure entro " + _it(p["raggio_ferro_m"]) + " metri da una stazione "
+                  + _tp_elenco([della(t) for t in ferro], "o") + " con la stessa frequenza")
+    h += '\n    <p class="n-sotto">' + e(sotto) + ". È una stima.</p>"
+    s_sup = int(math.floor(r["per_via"]["superficie"] * 100 + 0.5))
+    riquadro = ("Da sole, le fermate di " + _tp_elenco([nome(t) for t in sup]) + " raggiungono " + str(s_sup)
+                + " romani su 100.")
+    solo = r["per_via"]["solo_ferro"]
+    if ferro and solo > 0:
+        n = int(math.floor(solo * 100 + 0.5))
+        riquadro += (" Le stazioni " + _tp_elenco([dei.get(t, "di " + t) for t in ferro]) + " ne aggiungono "
+                     + ("meno di uno su 100" if n == 0 else "un altro" if n == 1 else "altri " + str(n))
+                     + ", che senza la stazione non avrebbero un mezzo frequente vicino.")
+    h += '\n    <p class="riquadro">' + e(riquadro) + "</p>"
+    sens = sorted(d["sensibilita"], key=lambda x: x["quota"])
+    lo, hi = _tp_pct(sens[0]["quota"]), _tp_pct(sens[-1]["quota"])
+    if lo != hi:
+        h += ('\n    <p class="lento">Con soglie diverse la quota di Roma va ' + e(_tp_art("dal", lo)) + " "
+              + e(_tp_art("al", hi)) + ': il <a href="#metodo">metodo</a> spiega come.</p>')
+    return h
+
+
+def _tp_avvertenza(d):
+    # L'avvertenza di Roma Servizi per la Mobilita' sulla rappresentazione aggregata, in testata (solo
+    # se il suo feed c'e'); la versione lunga resta fra i limiti.
+    if "roma" not in d["feed"]:
+        return ""
+    return ('<p class="chi avvertenza">Roma Servizi per la Mobilità avverte che la rappresentazione dei suoi dati'
+            ' «in forma aggregata e rielaborata potrebbe risultare fuorviante». Per questo ogni numero della pagina'
+            ' ha accanto <a href="#metodo">come lo misuriamo</a>.</p>')
+
+
+def _tp_testi_area(cod, nome, a, ammessa):
+    # Le righe della mappetta per un'area: [nome, municipio, dato, contesto, nota]. Le aree con gli
+    # abitanti da ricontrollare non si nominano e non hanno numeri (nome vuoto: niente link).
+    if a["stato"] == "dati_in_dubbio":
+        return ["", "", "Area fuori dal confronto", "Gli abitanti stimati sono da ricontrollare", ""]
+    nota = _tp_nota_treno(a)
+    if a["stato"] == "non_misurata":
+        st = _tp_elenco([x["stazione"] for x in a["treni_senza_orari"]])
+        return [nome, None, "Non misurata", "Treni regionali senza orari pubblicati: " + st, nota]
+    if not a["abitanti"] or a["quota"] is None:
+        return [nome, None, "Nessun residente stimato", "Fuori dal confronto", nota]
+    dato = ("Tutti i residenti hanno" if a["quota"] >= 1 else "Nessun residente ha" if a["quota"] == 0
+            else _tp_maiuscola(_tp_pct(a["quota"])) + " dei residenti ha") + " un mezzo frequente vicino"
+    sotto = "Circa " + _tp_persone(a["abitanti"]) + " abitanti" if a["abitanti"] >= 50 else "Meno di 100 abitanti"
+    if not ammessa:
+        sotto += ", fuori dal confronto"
+    return [nome, None, dato, sotto, nota]
+
+
+def _tp_classe(a, ammessa):
+    if not ammessa or a["stato"] == "dati_in_dubbio":
+        return "fx"
+    if a["stato"] == "non_misurata":
+        return "nm"
+    if a["quota"] is None:
+        return "fx"
+    for classe, minimo, _ in TP_CLASSI:
+        if minimo is None:
+            if a["quota"] >= 1:
+                return classe
+        elif a["quota"] > minimo:
+            return classe
+    return TP_CLASSI[-1][0]
+
+
+def _tp_svg(d, quartieri, municipi):
+    # La mappetta: le 457 aree in SVG (proiezione piana sul centro di Roma, Douglas-Peucker a ~40 m),
+    # colorate per classe, piu' i confini dei municipi coi numeri. Niente tessere, niente fetch.
+    from prepara_classifica_15_minuti import nome_leggibile
+    tutti = [pt for f in municipi["features"] for pol in _tp_poligoni(f["geometry"]) for anello in pol for pt in anello]
+    ovest, est = min(x for x, _ in tutti), max(x for x, _ in tutti)
+    sud, nord = min(y for _, y in tutti), max(y for _, y in tutti)
+    kx = math.cos(math.radians((sud + nord) / 2))
+    larghezza = 1000.0
+    scala = larghezza / ((est - ovest) * kx)
+    altezza = math.ceil((nord - sud) * scala)
+
+    def percorso(pol_list, tolleranza=0.8):
+        pezzi = []
+        for pol in pol_list:
+            for anello in pol:
+                punti = _tp_semplifica_anello([((lon - ovest) * kx * scala, (nord - lat) * scala) for lon, lat in anello],
+                                              tolleranza)
+                if len(punti) < 4:
+                    continue
+                px, py = round(punti[0][0], 1), round(punti[0][1], 1)
+                s = ["M%s %s" % (_tp_n(px), _tp_n(py)), "l"]
+                for x, y in punti[1:-1]:
+                    x, y = round(x, 1), round(y, 1)
+                    s.append("%s %s" % (_tp_n(round(x - px, 1)), _tp_n(round(y - py, 1))))
+                    px, py = x, y
+                pezzi.append(" ".join(s) + "z")
+        return "".join(pezzi)
+
+    ammesse = set(x[0] for x in d["classifica"]["ammesse"])
+    aree_js, path = {}, []
+    for f in quartieri["features"]:
+        pr = f["properties"]
+        cod = pr["codice"]
+        a = d["aree"][cod]
+        classe = _tp_classe(a, cod in ammesse)
+        nome = nome_leggibile(pr.get("denominazione") or cod)
+        riga = _tp_testi_area(cod, nome, a, cod in ammesse)
+        if riga[1] is None:
+            riga[1] = pr.get("municipio", "") or ""
+        aree_js[cod] = riga
+        path.append('<path class="' + classe + '" data-c="' + html_escape(cod, quote=True) + '" d="'
+                    + percorso(_tp_poligoni(f["geometry"])) + '"/>')
+    muni, etichette = [], []
+    for f in municipi["features"]:
+        pols = _tp_poligoni(f["geometry"])
+        muni.append(percorso(pols, 1.2))
+        grande = max((pol[0] for pol in pols), key=lambda an: abs(_tp_area_anello(an)))
+        cx, cy = _tp_baricentro(grande)
+        roman = str(f["properties"].get("romano") or f["properties"].get("municipio") or "")
+        etichette.append('<text x="%s" y="%s">%s</text>' % (_tp_n(round((cx - ovest) * kx * scala, 1)),
+                                                           _tp_n(round((nord - cy) * scala, 1)), html_escape(roman)))
+    svg = ('<svg id="tp-svg" viewBox="0 0 %d %d" role="img" aria-labelledby="tp-svg-titolo" focusable="false">'
+           '<title id="tp-svg-titolo">Mappa di Roma con le aree colorate per quota di residenti con un mezzo frequente '
+           'vicino. Gli stessi dati sono nella tabella sotto la mappa</title>'
+           '<defs><pattern id="tp-righe" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">'
+           '<rect width="7" height="7" class="nm-fondo"/><line x1="0" y1="0" x2="0" y2="7" class="nm-riga"/></pattern></defs>'
+           '<g id="tp-aree">%s</g><path id="tp-municipi" d="%s"/><g id="tp-num" aria-hidden="true">%s</g>'
+           '<path id="tp-sel" d=""/></svg>') % (int(larghezza), altezza, "".join(path), "".join(muni), "".join(etichette))
+    return svg, aree_js
+
+
+def _tp_semplifica_anello(punti, tolleranza):
+    # Douglas-Peucker su un anello chiuso: primo e ultimo punto coincidono e la corda e' nulla, quindi
+    # l'anello si spezza nel punto piu' lontano dal primo e si semplificano le due meta'.
+    if len(punti) < 4:
+        return punti
+    x0, y0 = punti[0]
+    k = max(range(len(punti)), key=lambda i: (punti[i][0] - x0) ** 2 + (punti[i][1] - y0) ** 2)
+    if k == 0:
+        return punti[:1]
+    return semplifica(punti[:k + 1], tolleranza) + semplifica(punti[k:], tolleranza)[1:]
+
+
+def _tp_n(x):
+    s = ("%.1f" % x).rstrip("0").rstrip(".")
+    return "0" if s in ("-0", "") else s
+
+
+def _tp_poligoni(g):
+    if g["type"] == "Polygon":
+        return [g["coordinates"]]
+    if g["type"] == "MultiPolygon":
+        return g["coordinates"]
+    raise ValueError("geometria non prevista " + str(g["type"]))
+
+
+def _tp_area_anello(an):
+    return sum(an[i][0] * an[i + 1][1] - an[i + 1][0] * an[i][1] for i in range(len(an) - 1)) / 2
+
+
+def _tp_baricentro(an):
+    a = _tp_area_anello(an) or 1e-12
+    cx = sum((an[i][0] + an[i + 1][0]) * (an[i][0] * an[i + 1][1] - an[i + 1][0] * an[i][1]) for i in range(len(an) - 1))
+    cy = sum((an[i][1] + an[i + 1][1]) * (an[i][0] * an[i + 1][1] - an[i + 1][0] * an[i][1]) for i in range(len(an) - 1))
+    return cx / (6 * a), cy / (6 * a)
+
+
+def _tp_legenda():
+    voci = [(classe, et) for classe, _, et in TP_CLASSI] + [("nm", "Non misurata"), ("fx", "Fuori dal confronto")]
+    return "".join('<li><i class="' + k + '" aria-hidden="true"></i>' + html_escape(et) + "</li>" for k, et in voci)
+
+
+def _tp_riga_lista(r, sezione, note):
+    note = [x for x in note if x]
+    return ('<li><a class="cl-riga" href="/#' + html_escape(r["codice"], quote=True) + '" data-sezione="' + sezione + '">'
+            '<span class="cl-nome">' + html_escape(r["nome"]) + " · " + r["municipio"] + "</span>"
+            + ('<span class="cl-n">' + html_escape(_tp_pct(r["quota"])) + "</span>" if "quota" in r else "")
+            + '<span class="cl-manca">' + html_escape(_tp_riga_persone(r)) + "</span>"
+            + ('<span class="cl-nota">' + "".join("<span>" + html_escape(x) + "</span>" for x in note) + "</span>" if note else "")
+            + '<svg class="cl-freccia" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+            '<path d="M9 5l7 7-7 7"/></svg></a></li>')
+
+
+def _tp_riga_persone(r):
+    if "non_serviti" not in r:
+        return "Circa " + _it(r["abitanti"]) + " abitanti"
+    return "Circa " + _it(r["abitanti"]) + " abitanti, " + _it(r["non_serviti"]) + " senza un mezzo frequente vicino"
+
+
+def _tp_classifica(d):
+    # La colonna delle liste: i conteggi, poi le meno servite (stabili), quelle al limite e le non
+    # misurate. Una lista vuota non lascia titolo ne' spiegazione.
+    e = html_escape
+    p, c = d["parametri"], d["classifica"]
+    co = c["conteggi"]
+    tipi_cl = _tp_elenco([TP_TIPI_AREA.get(t, t.lower()) for t in p["tipi_classifica"]])
+    intro = ("Su " + _it(co["ammesse"]) + " " + tipi_cl + " con almeno " + _it(p["abitanti_min_classifica"])
+             + " abitanti ne confrontiamo " + _it(co["misurate"]) + ".")
+    if co["misurate"]:
+        if co["tutte_servite"]:
+            intro += (" In " + _it(co["tutte_servite"]) + " tutti i residenti hanno un mezzo frequente vicino")
+            intro += ("; in " + _it(co["oltre_90"]) + ", compresi questi, ce l'hanno più di nove residenti su dieci."
+                      if co["oltre_90"] > co["tutte_servite"] else ".")
+        elif co["oltre_90"]:
+            intro += " In " + _it(co["oltre_90"]) + " più di nove residenti su dieci hanno un mezzo frequente vicino."
+    fuori = [x for x in (_tp_quanti(co["non_misurate"], "un'area non misurata", "aree non misurate") if co["non_misurate"] else "",
+                         _tp_quanti(co["dati_in_dubbio"], "una con gli abitanti da ricontrollare", "con gli abitanti da ricontrollare")
+                         if co["dati_in_dubbio"] else "") if x]
+    if fuori:
+        resta = "Resta fuori " if co["non_misurate"] + co["dati_in_dubbio"] == 1 else "Restano fuori "
+        intro += " " + resta + _tp_elenco(fuori) + "."
+    h = '<p class="intro">' + e(intro) + "</p>"
+    if c["meno_servite"]:
+        h += ('\n      <h2>Le aree meno servite</h2>\n      <p class="spiega">' + e(
+            "Fra le dieci aree misurate con la quota più bassa, queste ci restano in almeno " + _it(p["stabilita_min"])
+            + " delle " + _it(p["varianti"]) + " combinazioni di distanza e frequenza che abbiamo provato") + "</p>"
+            + '\n      <ol class="cl-lista">' + "".join(_tp_riga_lista(r, "meno-servite", [_tp_nota_treno(d["aree"][r["codice"]])])
+                                                    for r in c["meno_servite"]) + "</ol>")
+    if c["al_limite"]:
+        h += ('\n      <h3 class="al-limite">Al limite</h3>\n      <p class="spiega">' + e(
+            "Sono fra le dieci con le soglie di base, ma escono dalla lista in alcune delle altre combinazioni: basta"
+            " spostare di poco la distanza o la frequenza perché il loro numero cambi molto") + "</p>"
+            + '\n      <ol class="cl-lista piccola">' + "".join(_tp_riga_lista(r, "al-limite", [
+                "Fra le dieci in " + _it(r["varianti"]) + " combinazioni su " + _it(p["varianti"]),
+                _tp_nota_treno(d["aree"][r["codice"]])]) for r in c["al_limite"]) + "</ol>")
+    if c["non_misurate"]:
+        h += ('\n      <h2 class="seconda">Le aree non misurate</h2>\n      <p class="spiega">' + e(
+            "Qui almeno " + _tp_art("il", _tp_pct(p["quota_residenti_treno"])) + " dei residenti abita entro "
+            + _it(p["raggio_ferro_m"]) + " metri da una stazione di treni regionali che non pubblicano gli orari in un"
+            " formato aperto. La misura non vede quei treni, quindi per queste aree non diamo un numero") + "</p>"
+            + '\n      <ol class="cl-lista">' + "".join(_tp_riga_lista(r, "non-misurate", ["Stazioni: " + "; ".join(
+                x["stazione"] + " (" + ", ".join(x["linee"]) + ")" for x in r["treni_senza_orari"])])
+                for r in c["non_misurate"]) + "</ol>")
+    return h
+
+
+def _tp_metodo(d):
+    # I paragrafi di "Come si misura", dai parametri e dai conteggi del file.
+    e = html_escape
+    p, r = d["parametri"], d["roma"]
+    fa = p["fascia"]
+    ordine = _tp_ordine(d)
+    sup = sorted((t for t in d["tipi"] if t not in p["tipi_ferro"]), key=ordine)
+    ferro = sorted((t for t in d["tipi"] if t in p["tipi_ferro"]), key=ordine)
+    pas = _tp_numero(p["passaggi_min"])
+    dei = {"metro": "della metro", "treno": "dei treni", "tram": "del tram"}
+    par = []
+    uno = ('Usiamo gli stessi esagoni della <a href="/15-minuti">pagina dei 15 minuti</a>, con gli abitanti stimati. '
+           + e("Un esagono conta come servito se il punto dove abita la sua gente sta entro " + _it(p["raggio_superficie_m"])
+               + " metri in linea d'aria da una fermata di " + _tp_elenco([TP_NOMI_TIPO.get(t, t) for t in sup], "o")
+               + " con almeno " + pas + " passaggi all'ora fra le " + str(fa[0]) + " e le " + str(fa[1])
+               + ", sommando le linee della fermata."))
+    if ferro:
+        uno += e(" Conta anche una stazione " + _tp_elenco([TP_DELLA.get(t, "di " + t) for t in ferro], "o") + " entro "
+                 + _it(p["raggio_ferro_m"]) + " metri, con almeno " + pas + " passaggi all'ora.")
+        assenti = _tp_ferro_assenti(d)
+        if assenti:
+            sogg = {"treno": "i treni", "metro": "la metro"}
+            plur = len(assenti) > 1 or assenti[0] == "treno"
+            uno += e(" Oggi nessuna stazione " + _tp_elenco([dei.get(t, "di " + t) for t in assenti]) + " arriva a " + pas
+                     + " passaggi all'ora in un verso, quindi " + _tp_elenco([sogg.get(t, t) for t in assenti])
+                     + (" non aggiungono" if plur else " non aggiunge") + " nessuno al numero.")
+    par.append(uno)
+    altra = _tp_art("il", _tp_pct1(r["quota_stazioni_altra_regola"]))
+    if p["stazioni_per_verso"]:
+        par.append(e("Per le stazioni contiamo una direzione alla volta: una stazione conta se in almeno una direzione"
+                     " passano " + pas + " treni all'ora. Sommando le due direzioni la quota di Roma sarebbe " + altra
+                     + ". Per le fermate di superficie invece sommiamo tutte le linee che ci passano."))
+    else:
+        par.append(e("Per le stazioni sommiamo le due direzioni. Contando una direzione alla volta la quota di Roma"
+                     " sarebbe " + altra + "."))
+    fonti = "dai dati aperti" if _tp_dati_aperti(d) else "dai dati pubblicati dalle aziende di trasporto"
+    par.append(e("Gli orari sono quelli programmati per " + _tp_data(d["giorno"], True) + ", " + fonti
+                 + ", elencati in fondo con le loro licenze. Il calcolo è " + _tp_art("del", _tp_data(d["generato"]))
+                 + " e la quota di Roma che ne esce è " + _tp_art("il", _tp_pct1(r["quota"])) + "."))
+    sens = sorted(d["sensibilita"], key=lambda x: x["quota"])
+    lo, hi = sens[0], sens[-1]
+    base = next(x for x in d["sensibilita"] if x["raggio_superficie_m"] == p["raggio_superficie_m"]
+                and x["passaggi_min"] == p["passaggi_min"])
+    if _tp_pct(lo["quota"]) != _tp_pct(hi["quota"]):
+        s = ("Il risultato dipende molto dalle soglie, che cambiano insieme per le fermate e per le stazioni. Con le"
+             " fermate entro " + _it(lo["raggio_superficie_m"]) + " metri e almeno " + _tp_numero(lo["passaggi_min"])
+             + " passaggi all'ora la quota scende " + _tp_art("al", _tp_pct(lo["quota"])) + "; con "
+             + _it(hi["raggio_superficie_m"]) + " metri e " + _tp_numero(hi["passaggi_min"]) + " passaggi sale "
+             + _tp_art("al", _tp_pct(hi["quota"])) + ".")
+        for riga, verso in ((lo, "meno"), (hi, "piu")):
+            for t in ferro:
+                n, b = riga["stazioni_sopra_soglia"][t], base["stazioni_sopra_soglia"][t]
+                if verso == "meno" and n < b:
+                    s += (" Con " + _tp_numero(riga["passaggi_min"]) + " passaggi smettono di contare anche "
+                          + _it(b - n) + " stazioni " + dei.get(t, "di " + t) + " su " + _it(b))
+                    if _tp_pct(riga["quota_stazioni_base"]) != _tp_pct(riga["quota"]):
+                        s += (": tenendo le stazioni a " + pas + " passaggi la quota sarebbe "
+                              + _tp_art("il", _tp_pct(riga["quota_stazioni_base"])))
+                    s += "."
+                elif verso == "piu" and n > b:
+                    s += (" Con " + _tp_numero(riga["passaggi_min"]) + " passaggi entrano anche " + _it(n - b) + " stazioni "
+                          + dei.get(t, "di " + t) + ".")
+        par.append(e(s))
+    raggi = sorted(set(x["raggio_superficie_m"] for x in d["sensibilita"]))
+    soglie = sorted(set(x["passaggi_min"] for x in d["sensibilita"]))
+    tipi_art = _tp_elenco([("le " if TP_TIPI_AREA.get(t, "").endswith("e") else "i ") + TP_TIPI_AREA.get(t, t.lower())
+                           for t in p["tipi_classifica"]])
+    par.append(e("La mappa e le liste confrontano " + tipi_art + " con almeno " + _it(p["abitanti_min_classifica"])
+                 + " abitanti, come la pagina dei 15 minuti. Fra le dieci meno servite, la prima lista tiene solo le aree"
+                 " che ci restano in almeno " + _it(p["stabilita_min"]) + " delle " + _it(p["varianti"])
+                 + " combinazioni di distanza (" + _tp_elenco([_it(x) for x in raggi]) + " metri) e frequenza ("
+                 + _tp_elenco([_tp_numero(x) for x in soglie]) + " passaggi all'ora); le altre sono al limite. Nelle"
+                 " liste le persone sono arrotondate al centinaio."))
+    return "\n    ".join("<p>" + x + "</p>" for x in par)
+
+
+def _tp_tabella(d, aree_js):
+    # L'alternativa testuale alla mappetta: tutte le aree del confronto, per nome. Fuori quelle con
+    # gli abitanti da ricontrollare, che non si nominano in nessuna lista.
+    righe = []
+    for cod, q, stato in d["classifica"]["ammesse"]:
+        if stato == "dati_in_dubbio":
+            continue
+        nome, muni = aree_js[cod][0], aree_js[cod][1]
+        dato = "non misurata" if stato == "non_misurata" else _tp_pct(q)
+        righe.append((nome, '<tr><th scope="row"><a href="/#' + html_escape(cod, quote=True) + '">' + html_escape(nome)
+                      + '</a></th><td>' + html_escape(muni) + '</td><td class="n">' + html_escape(dato) + "</td></tr>"))
+    righe.sort(key=lambda x: x[0].lower())
+    return "".join(r for _, r in righe)
+
+
+def _tp_linee_json():
+    try:
+        return json.loads((TPL_SRC / "linee.json").read_text(encoding="utf-8"))["l"]
+    except (OSError, KeyError, TypeError, ValueError):
+        return []
+
+
+def _tp_manifest_feed():
+    try:
+        f = json.loads((TPL_SRC / "manifest.json").read_text(encoding="utf-8")).get("feed", {})
+        return f if isinstance(f, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _tp_linee_ferme(d, linee):
+    # Linee su ferro e tram ferme nel giorno misurato: in linee.json hanno "dal" (prima corsa) dopo quel
+    # giorno. Per ognuna, gli autobus con corse il cui nome comincia col suo ("3L", "3NAV" per il tram 3).
+    per, bus = {}, [l for l in linee if isinstance(l, dict) and l.get("t") == "bus" and l.get("k")]
+    for l in linee:
+        if isinstance(l, dict) and l.get("t") in ("tram", "metro", "treno") and _tpl_data(l.get("dal")) and l["dal"] > d["giorno"]:
+            per.setdefault((l["t"], l["dal"]), []).append(str(l.get("id", "")))
+    out = []
+    for (t, dal), ids in sorted(per.items()):
+        ids = sorted(ids, key=lambda s: (len(s), s))
+        sost = sorted(set(str(b["id"]) for b in bus for i in ids if re.match(re.escape(i) + r"[A-Za-z]+$", str(b.get("id", "")))),
+                      key=lambda s: (int(re.match(r"\d*", s).group(0) or 0), s))
+        out.append((t, dal, ids, sost))
+    return out
+
+
+def _tp_limiti(d):
+    # Le voci di "Cosa non misura" che dipendono dai dati.
+    p = d["parametri"]
+    voci = []
+    linee = _tp_linee_json()
+    man = _tp_manifest_feed()
+    giorno = _tp_maiuscola(_tp_data(d["giorno"], True))
+    for t, dal, ids, sost in _tp_linee_ferme(d, linee):
+        nome = {"tram": "del tram", "metro": "della metro", "treno": "dei treni"}[t]
+        v = (giorno + " le linee " + nome + " " + _tp_elenco(ids) + " non avevano corse e riprendono dal " + _tp_data(dal)
+             + ": il conto non le vede, mentre conta gli autobus che quel giorno passavano")
+        if sost:
+            v += ", compresi quelli che portano il loro numero (" + _tp_elenco(sost) + ")"
+        voci.append(v)
+    for x in d["avvisi_pagina"]["feed_non_ok"]:
+        nome_feed = (man.get(x["feed"]) or {}).get("nome") or x["feed"]
+        voci.append("Per " + str(nome_feed) + " il giorno misurato non ha orari nei dati: le sue linee non entrano nel conto")
+    if any(a["stato"] == "non_misurata" for a in d["aree"].values()):
+        senza = sorted(set(s for a in d["aree"].values() for x in a.get("treni_senza_orari", []) for s in x["linee"]),
+                       key=lambda s: (s.rstrip("0123456789"), len(s), s))
+        voci.append("I treni " + _tp_elenco(senza) + " non entrano nel conto, perché i loro orari non sono pubblicati in un"
+                    " formato aperto. Le aree dove almeno " + _tp_art("il", _tp_pct(p["quota_residenti_treno"]))
+                    + " dei residenti abita entro " + _it(p["raggio_ferro_m"]) + " metri da una loro stazione, e la misura"
+                    " trova meno " + _tp_art("del", _tp_pct(p["soglia_non_misurata"])) + " di residenti serviti, sono"
+                    " indicate come non misurate: forse sono servite e il dato non lo dice")
+    n_dubbio = d["classifica"]["conteggi"]["dati_in_dubbio"]
+    voci.append("Gli abitanti sono una stima della griglia GHS-POP della Commissione europea, non l'anagrafe"
+                + ("" if not n_dubbio else (". Per " + ("un'area" if n_dubbio == 1 else _it(n_dubbio) + " aree")
+                                            + " del confronto i numeri sono da ricontrollare: restano fuori dalle liste e"
+                                            " la pagina non dà la loro quota")))
+    fuori = d["avvisi_pagina"]["abitanti_fuori_aree"]
+    if fuori:
+        voci.append("Circa " + _tp_persone(fuori) + " residenti stimati abitano dove i confini semplificati delle aree non"
+                    " arrivano: contano nel numero di Roma ma in nessuna area")
+    if "roma" in d["feed"]:
+        voci.append("Non è un dato ufficiale: è una nostra rielaborazione. Roma Servizi per la Mobilità avverte che i suoi"
+                    " dati servono «esclusivamente a titolo di supporto al viaggio» e che la loro rappresentazione «in forma"
+                    " aggregata e rielaborata potrebbe risultare fuorviante». Per questo ogni numero della pagina ha"
+                    " accanto la sua definizione")
+    if d["ripiego"]:
+        voci.append("Nella settimana dei dati non c'era un giorno feriale normale: il giorno misurato è il primo disponibile")
+    return "".join("<li>" + html_escape(v) + "</li>" for v in voci)
+
+
+def _tp_date_in_testo(t):
+    # Le date AAAA-MM-GG dentro i testi delle fonti, scritte per chi legge ("2 novembre 2026").
+    return re.sub(r"\b(\d{4}-\d{2}-\d{2})\b", lambda m: _tp_data(m.group(1)) if _tpl_data(m.group(1)) else m.group(1), t)
+
+
+# Note sulle licenze dei feed, quando la dichiarazione della fonte non basta (dalla ricerca sulle fonti).
+TP_LICENZA_NOTA = {("roma", "CC BY-SA 4.0"): ("CC BY-SA", " (versione non indicata dalla fonte, trattata come 4.0)")}
+# Campi del manifest con la pagina https della fonte, in ordine di preferenza (il link al file solo se https).
+TP_CAMPI_PAGINA = ("pagina", "pagina_fonte", "url_pagina")
+_RE_HTTPS = re.compile(r"^https://[^\s\"'<>]+$")
+
+
+def _tp_fonti(d):
+    e = html_escape
+    man = _tp_manifest_feed()
+    # Cosa porta ogni feed, dai tipi delle sue linee in linee.json: "Autobus, tram e metro", "Treni".
+    tipi_feed = {}
+    for l in _tp_linee_json():
+        if isinstance(l, dict):
+            tipi_feed.setdefault(l.get("fo"), set()).add(l.get("t"))
+    plurale = {"metro": "metro", "tram": "tram", "bus": "autobus", "cotral": "autobus Cotral", "treno": "treni"}
+    voci = []
+    for nome, f in d["feed"].items():
+        m = man.get(nome) if isinstance(man.get(nome), dict) else {}
+        tipi = [t for t in TP_NOMI_TIPO if t in tipi_feed.get(nome, ())]
+        etichetta = e(_tp_maiuscola(_tp_elenco([plurale[t] for t in tipi])) + ": ") if tipi else ""
+        lic = TP_LICENZE.get(f["licenza"])
+        if lic:
+            testo_lic, nota = TP_LICENZA_NOTA.get((nome, f["licenza"]), (f["licenza"], ""))
+            fonte = re.sub(r"^Fonte:\s*", "", f["fonte"].strip()).rstrip(".")
+            fonte = re.sub(r",?\s*" + re.escape(f["licenza"]) + r"\s*$", "", fonte)     # la licenza la scriviamo noi
+            testo = (etichetta + e(_tp_date_in_testo(fonte)) + ', licenza <a href="' + lic + '" target="_blank" rel="noopener">'
+                     + e(testo_lic) + "</a>" + e(nota))
+        else:
+            chi = str(m.get("nome") or nome).split(",")[0].strip()
+            testo = etichetta + e("dati pubblicati da " + chi + ", licenza " + f["licenza"])
+        testo += e(". Dati " + _tp_art("del", _tp_data(f["data"])))
+        url = m.get("url")
+        pagina = next((m[k] for k in TP_CAMPI_PAGINA if isinstance(m.get(k), str) and _RE_HTTPS.match(m[k])), None)
+        if isinstance(url, str) and _RE_HTTPS.match(url):
+            testo += ' (<a href="' + e(url, quote=True) + '" rel="noopener">file dei dati</a>)'
+        elif pagina:
+            testo += ' (<a href="' + e(pagina, quote=True) + '" target="_blank" rel="noopener">pagina della fonte</a>)'
+        voci.append(testo)
+    # Abitanti: la griglia GHS-POP; OpenStreetMap entra per gli esagoni (copertura.json), non per gli abitanti.
+    parti = [x.strip() for x in d["fonti"]["abitanti"].split(";") if x.strip()]
+    ghs = [re.sub(r"^abitanti\s+", "", x) for x in parti if "GHS" in x]
+    altre = [x for x in parti if "GHS" not in x]
+    if ghs:
+        voci.append(e("Abitanti: " + "; ".join(ghs)))
+        if altre:
+            voci.append(e("Esagoni e punto di misura: quelli della pagina dei 15 minuti (copertura.json), "
+                          + "; ".join(altre)))
+    else:
+        voci.append(e("Abitanti: " + d["fonti"]["abitanti"]))
+    voci.append(e("Stazioni dei treni: " + _tp_date_in_testo(d["fonti"]["ferrovie"])))
+    voci.append(e("Confini delle aree: " + _tp_date_in_testo(d["fonti"]["aree"])))
+    return "".join("<li>" + v + "</li>" for v in voci)
+
+
+def costruisci_pagina_trasporti(produzione=False, indice=None):
+    # La pagina /trasporti (dist/trasporti/index.html), solo con l'indice (copia_indice_trasporti):
+    # senza, una pagina di un build precedente si toglie. Passa dal gate come le sorelle.
+    cartella = TRASPORTI_OUT.parent
+    if cartella.is_dir():
+        for resto in cartella.iterdir():
+            if resto.is_file():
+                resto.unlink()
+    if OG_TP_OUT.exists():
+        OG_TP_OUT.unlink()
+    if not indice:
+        if cartella.is_dir() and not any(cartella.iterdir()):
+            cartella.rmdir()
+        return
+    d = indice["dati"]
+    template = leggi_input_obbligatorio(TRASPORTI_TEMPLATE_PATH)
+    for m in (MARKER_FONTS_CSS, MARKER_TRACCIA_JS, MARKER_STATISTICHE_TAG) + MARKER_TP_PAGINA:
+        n = template.count(m)
+        if n != 1:
+            raise SystemExit("Errore: marker " + m + " atteso esattamente 1 volta, trovato " + str(n)
+                             + " nel template della pagina dei trasporti.")
+    try:
+        municipi = whitelist_feature_collection(json.loads(leggi_input_obbligatorio(MUNICIPI_PATH)), MUNICIPI_PROPERTIES_WHITELIST)
+        svg, aree_js = _tp_svg(d, _tp_quartieri(), municipi)
+        numeri = numeri_pagina_trasporti(d)
+        blocchi = {"<!--<<TP_TESTATA>>-->": _tp_testata(d), "<!--<<TP_AVVERTENZA>>-->": _tp_avvertenza(d),
+                   "<!--<<TP_CLASSIFICA>>-->": _tp_classifica(d), "<!--<<TP_METODO>>-->": _tp_metodo(d),
+                   "<!--<<TP_LIMITI>>-->": _tp_limiti(d), "<!--<<TP_FONTI>>-->": _tp_fonti(d)}
+    except (KeyError, TypeError, ValueError, StopIteration, json.JSONDecodeError) as exc:
+        raise SystemExit("Errore: pagina dei trasporti non costruita (" + repr(exc) + ").")
+    og = "og-trasporti.png" if OG_TP_SRC.exists() else "og.png"
+    numeri["OG_IMMAGINE"] = "https://romaquartieri.it/" + og
+    output = senza_noindex(template) if produzione else template
+    output = applica_statistiche(output)
+    output = output.replace(MARKER_FONTS_CSS, costruisci_fonts_css())
+    output = output.replace(MARKER_TRACCIA_JS, escava_chiusura_script(leggi_input_obbligatorio(TRACCIA_JS_PATH)))
+    output = output.replace("<!--<<TP_MAPPA>>-->", svg)
+    output = output.replace("<!--<<TP_LEGENDA>>-->", _tp_legenda())
+    for m, html in blocchi.items():
+        output = output.replace(m, html)
+    output = output.replace("<!--<<TP_TUTTE>>-->", _tp_tabella(d, aree_js))
+    output = output.replace("/*<<TP_AREE>>*/", dump_json_sicuro(aree_js))
+    for nome, valore in numeri.items():
+        output = output.replace("@@" + nome + "@@", html_escape(valore))
+    if "@@" in output:
+        raise SystemExit("Errore: segnaposto non sostituiti nella pagina dei trasporti: "
+                         + ", ".join(sorted(set(re.findall(r"@@[A-Z0-9_]+@@", output)))))
+    cartella.mkdir(parents=True, exist_ok=True)
+    TRASPORTI_OUT.write_text(output, encoding="utf-8")
+    if check_zero_footprint(TRASPORTI_OUT) != 0:
+        TRASPORTI_OUT.unlink()
+        raise SystemExit("Errore: il gate zero-footprint ha trovato footprint nella pagina dei trasporti ("
+                         + str(TRASPORTI_OUT) + "). Pagina tolta, build FALLITA.")
+    if OG_TP_SRC.exists():
+        shutil.copyfile(OG_TP_SRC, OG_TP_OUT)
+    print("Pagina dei trasporti: scritta " + str(TRASPORTI_OUT) + " (" + str(len(output)) + " caratteri), gate OK.")
+
+
 def main(argv=None):
     argomenti = sys.argv[1:] if argv is None else argv
     produzione = "--produzione" in argomenti
@@ -1694,7 +3365,7 @@ def main(argv=None):
 
     # Le due pagine di un build precedente (magari in un'altra modalita') non devono restare
     # in dist/ se questo build si ferma prima di riscriverle.
-    for vecchia in (OUTPUT_PATH, QUINDICI_OUT, CICLABILI_PAGINA_OUT):
+    for vecchia in (OUTPUT_PATH, QUINDICI_OUT, CICLABILI_PAGINA_OUT, TRASPORTI_OUT):
         if vecchia.exists():
             vecchia.unlink()
 
@@ -1739,16 +3410,27 @@ def main(argv=None):
         "bici": copia_rete_bici(produzione, senza_bici),
         "ciclabili": copia_ciclabili(),
         "biciplan": copia_biciplan(),
+        "tpl": None,
+        "tplOrari": False,
+        "vivo": copia_vivo(),
+        "indice": None,
         "copertura": None,
         **copia_vista_3d(),   # "3d" (modulo) e "maplibre"
     }
+    # tpl: un hash solo per rete.json, manifest.json e i file per linea (tutti con ?v=<tpl>); tplOrari
+    # dice se manifest e file per linea sono usciti (stessa generazione di rete.json).
+    versioni["tpl"], versioni["tplOrari"] = copia_tpl()
     # La copertura si copia sempre (la pagina dei 15 minuti la legge); nella mappa il suo hash
     # entra solo con COPERTURA_NEL_RILASCIO, altrimenti la 2D non carica lo strato.
     versione_copertura = copia_copertura(produzione)
     if COPERTURA_NEL_RILASCIO:
         versioni["copertura"] = versione_copertura
+    # Trasporti per area (vista Copertura, riga nella scheda, pagina /trasporti): con la lente e l'interruttore.
+    indice_tp = copia_indice_trasporti(versioni["tpl"])
+    if indice_tp:
+        versioni["indice"] = indice_tp["versione"]
     copia_antenne(produzione, municipi_geojson, icone_servizi, urbe_logo, versioni["servizi"])
-    scrivi_vercel_json(produzione)
+    scrivi_vercel_json(produzione, trasporti=bool(indice_tp))
     copia_licenze_e_og()
 
     for marker in (MARKER_FONTS_CSS, MARKER_LEAFLET_CSS, MARKER_LEAFLET_JS, MARKER_QUARTIERI,
@@ -1779,6 +3461,11 @@ def main(argv=None):
     output = output.replace(MARKER_INTRO_SVG, costruisci_intro_svg(municipi_geojson))
     output = output.replace(MARKER_ICONE_SERVIZI, dump_json_sicuro(icone_servizi))
     output = output.replace(MARKER_VERSIONI, dump_json_sicuro(versioni))
+    # l'origine remota dei trasporti: solo con la copia nel sito (e' il ripiego), "" se spenta
+    remoto = tpl_remoto_build(produzione) if versioni["tpl"] else ""
+    output = applica_tpl_remoto(output, remoto)
+    if remoto and MARKER_TPL_REMOTO in template:
+        print("Trasporti: origine remota " + remoto + " (con ripiego sulla copia nel sito).")
     output = output.replace(MARKER_VISTA3D_CSS, leggi_input_obbligatorio(VISTA3D_SRC / "aggancio.css"))
     output = output.replace(MARKER_VISTA3D_JS, escava_chiusura_script(leggi_input_obbligatorio(VISTA3D_SRC / "aggancio.js")))
 
@@ -1795,6 +3482,7 @@ def main(argv=None):
     print("Gate zero-footprint: OK, nessun footprint nel bundle.")
     costruisci_pagina_15_minuti(produzione, versione_copertura)
     costruisci_pagina_ciclabili(produzione, versioni["biciplan"])
+    costruisci_pagina_trasporti(produzione, indice_tp)
     print("Build completata.")
 
 

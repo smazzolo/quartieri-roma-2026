@@ -1433,3 +1433,119 @@ def test_3d_prestazioni_e_ritorni():
     assert "var ap = ritornoApplica || (hashIngresso != null" in ag
     # limiti della sorgente della base: niente tile d'orizzonte fuori dalla camera
     assert "st.sources.openmaptiles.bounds = [lim[0][0], lim[0][1], lim[1][0], lim[1][1]]" in v and "style: stileBase(c)," in v
+
+
+# --- Lente Trasporti: origine remota (TPL_REMOTO) e CSP ---
+
+@pytest.fixture
+def tpl_spento(monkeypatch):
+    monkeypatch.delenv("MAPPA_TPL_REMOTO", raising=False)
+    monkeypatch.setattr(build, "TPL_REMOTO", "")
+    return monkeypatch
+
+
+def test_tpl_remoto_spento_di_default(tpl_spento):
+    assert build.TPL_REMOTO == "" and build.tpl_remoto() == "" and build.tpl_remoto_origine() == ""
+    assert _direttiva(build.csp_report_only(), "connect-src") == (
+        "connect-src 'self' https://tile.openstreetmap.org " + build.OPENFREEMAP_HOST
+        + (" " + build.STATISTICHE_HOST.rstrip("/") if build.statistiche_id() else ""))
+
+
+def test_tpl_remoto_acceso_entra_solo_in_connect_src(tpl_spento):
+    tpl_spento.setenv("MAPPA_TPL_REMOTO", "https://urbe-hub.github.io/quartieri-roma-2026/tpl")
+    assert build.tpl_remoto() == "https://urbe-hub.github.io/quartieri-roma-2026/tpl/"   # la barra finale la mette il build
+    assert build.tpl_remoto_origine() == "https://urbe-hub.github.io"
+    csp = _csp()
+    assert _direttiva(csp, "connect-src").endswith(" https://urbe-hub.github.io")
+    for d in ("script-src", "img-src", "style-src", "default-src"):
+        assert "github.io" not in _direttiva(csp, d), d
+
+
+def test_tpl_remoto_dalla_costante(tpl_spento):
+    tpl_spento.setattr(build, "TPL_REMOTO", "https://esempio.github.io/tpl/")
+    assert build.tpl_remoto() == "https://esempio.github.io/tpl/"
+    assert "https://esempio.github.io" in _direttiva(build.csp_report_only(), "connect-src")
+    tpl_spento.setenv("MAPPA_TPL_REMOTO", "https://altro.github.io/x/")   # la variabile vale piu' della costante
+    assert build.tpl_remoto() == "https://altro.github.io/x/"
+
+
+@pytest.mark.parametrize("valore", ["http://esempio.github.io/tpl/", "https://esempio.github.io/tpl/?x=1",
+                                    "https://esempio.github.io/tpl/#a", "javascript:alert(1)", "//esempio.github.io/tpl/",
+                                    "https://esempio.github.io/a b/", "https://esempio.github.io\"/tpl/"])
+def test_tpl_remoto_non_valido(tpl_spento, valore):
+    tpl_spento.setenv("MAPPA_TPL_REMOTO", valore)
+    with pytest.raises(SystemExit):
+        build.tpl_remoto()
+
+
+def test_tpl_remoto_localhost_solo_in_anteprima(tpl_spento):
+    tpl_spento.setenv("MAPPA_TPL_REMOTO", "http://localhost:8765/tpl/")
+    assert build.tpl_remoto_build(produzione=False) == "http://localhost:8765/tpl/"
+    assert build.tpl_remoto_origine() == "http://localhost:8765"
+    with pytest.raises(SystemExit):
+        build.tpl_remoto_build(produzione=True)
+
+
+def test_applica_tpl_remoto_sostituisce_marcatore_e_stringa_vuota(capsys):
+    riga = 'const TPL_REMOTO = ' + build.MARKER_TPL_REMOTO + '"";'
+    assert build.applica_tpl_remoto(riga, "") == 'const TPL_REMOTO = "";'
+    assert build.applica_tpl_remoto(riga, "https://esempio.github.io/tpl/") == 'const TPL_REMOTO = "https://esempio.github.io/tpl/";'
+    # il marcatore da solo (senza "" dopo) si sostituisce lo stesso
+    assert build.applica_tpl_remoto("var T = " + build.MARKER_TPL_REMOTO + ";", "") == 'var T = "";'
+    # niente marcatore: la pagina resta com'e' e il build avvisa, senza fermarsi
+    assert build.applica_tpl_remoto("niente", "https://esempio.github.io/tpl/") == "niente"
+    assert "ATTENZIONE" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        build.applica_tpl_remoto(riga + riga, "")
+
+
+def test_template_tpl_remoto_al_massimo_una_volta():
+    # Il marcatore lo mette il template della lente (const TPL_REMOTO = /*<<TPL_REMOTO>>*/"";): una volta sola.
+    assert (BASE / "mappa-quartieri.template.html").read_text(encoding="utf-8").count(build.MARKER_TPL_REMOTO) <= 1
+
+
+# --- Mezzi dal vivo: il ponte api/vivo.js esce da solo in dist/api/ -------------------------
+
+@pytest.fixture
+def vivo_in_tmp(tmp_path, monkeypatch):
+    src = tmp_path / "src" / "api"
+    src.mkdir(parents=True)
+    (src / "vivo.js").write_text("module.exports = (req, res) => res.end('ok');\n", encoding="utf-8")
+    (src / "vivo.test.mjs").write_text("// test\n", encoding="utf-8")
+    out = tmp_path / "dist" / "api"
+    monkeypatch.setattr(build, "VIVO_SRC", src / "vivo.js")
+    monkeypatch.setattr(build, "VIVO_DIR_OUT", out)
+    monkeypatch.setattr(build, "VIVO_NEL_SITO", True)
+    monkeypatch.delenv("MAPPA_VIVO", raising=False)
+    return src, out
+
+
+def test_copia_vivo_solo_la_funzione(vivo_in_tmp):
+    _, out = vivo_in_tmp
+    out.mkdir(parents=True)
+    (out / "vecchio.js").write_text("x", encoding="utf-8")
+    assert build.copia_vivo() is True
+    assert sorted(p.name for p in out.iterdir()) == ["vivo.js"]
+
+
+def test_copia_vivo_spento_dalla_variabile(vivo_in_tmp, monkeypatch):
+    _, out = vivo_in_tmp
+    out.mkdir(parents=True)
+    monkeypatch.setenv("MAPPA_VIVO", "0")
+    assert build.copia_vivo() is False
+    assert not out.exists()
+
+
+def test_copia_vivo_sorgente_mancante(vivo_in_tmp):
+    src, _ = vivo_in_tmp
+    (src / "vivo.js").unlink()
+    with pytest.raises(SystemExit):
+        build.copia_vivo()
+
+
+def test_ponte_vivo_vero_pulito():
+    # La funzione vera non ha dipendenze e non registra i visitatori.
+    testo = (Path(build.__file__).parent / "api" / "vivo.js").read_text(encoding="utf-8")
+    assert "require(" not in testo and "import " not in testo
+    for vietato in ("x-forwarded-for", "user-agent", "remoteAddress", "console.log(req"):
+        assert vietato.lower() not in testo.lower()
